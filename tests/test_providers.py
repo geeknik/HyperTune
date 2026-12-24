@@ -1,7 +1,7 @@
 import os
-import pytest
 from unittest.mock import patch, MagicMock
-import warnings
+
+import pytest
 
 
 class TestOpenAIProvider:
@@ -88,6 +88,14 @@ class TestOpenAIProvider:
 
 
 class TestOpenRouterProvider:
+    @pytest.fixture(autouse=True)
+    def supported_parameters(self):
+        names = {"temperature", "top_p", "max_tokens", "frequency_penalty",
+                 "presence_penalty", "top_k", "repetition_penalty", "min_p", "top_a"}
+        with patch("hypertune.providers.openrouter_provider.OpenRouterProvider._fetch_supported_parameters",
+                   return_value=names):
+            yield
+
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
     def test_init_default_model(self, mock_openai):
@@ -95,6 +103,8 @@ class TestOpenRouterProvider:
 
         provider = OpenRouterProvider()
         assert provider.model == "anthropic/claude-sonnet-4.5"
+        assert mock_openai.call_args.kwargs["timeout"] == 30.0
+        assert mock_openai.call_args.kwargs["max_retries"] == 0
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -239,36 +249,114 @@ class TestOpenRouterProvider:
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
-    def test_temperature_clamping_on_provider_error(self, mock_openai):
+    def test_temperature_error_does_not_change_tested_value(self, mock_openai):
         mock_client = MagicMock()
-        mock_response = MagicMock()
-        mock_response.choices = [MagicMock()]
-        mock_response.choices[0].message.content = "Response after retry"
 
         error_msg = (
             'Error code: 400 - {"error":{"message":"Provider returned error",'
             '"metadata":{"raw":"{\\"error\\":{\\"param\\":\\"temperature must be '
             'within [0, 1.5]\\"}}","provider_name":"Xiaomi"}}}'
         )
-        mock_client.chat.completions.create.side_effect = [
-            Exception(error_msg),
-            mock_response,
-        ]
+        mock_client.chat.completions.create.side_effect = Exception(error_msg)
         mock_openai.return_value = mock_client
 
         from hypertune.providers.openrouter_provider import OpenRouterProvider
 
         provider = OpenRouterProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider.generate("Test", temperature=1.8)
-            assert result == "Response after retry"
-            assert len(w) == 1
-            assert "Clamping 1.8 to 1.5" in str(w[0].message)
+        with pytest.raises(RuntimeError, match="OpenRouter API error"):
+            provider.generate("Test", temperature=1.8)
+        mock_client.chat.completions.create.assert_called_once()
+        assert mock_client.chat.completions.create.call_args.kwargs["temperature"] == 1.8
 
-        assert mock_client.chat.completions.create.call_count == 2
-        second_call = mock_client.chat.completions.create.call_args_list[1][1]
-        assert second_call["temperature"] == 1.5
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_model_parameters_filter_ranges_and_request(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="response"))
+        ]
+        provider = OpenRouterProvider(model="tencent/hy4.1-flash")
+        provider._fetch_supported_parameters = MagicMock(
+            return_value={"top_p", "max_tokens", "frequency_penalty"}
+        )
+        assert set(provider.get_parameter_ranges()) == {
+            "top_p", "max_tokens", "frequency_penalty"
+        }
+        assert provider.generate("test", top_p=0.8) == "response"
+        provider._fetch_supported_parameters.assert_called_once()
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["max_tokens"] == 1024
+        assert request["top_p"] == 0.8
+        assert "temperature" not in request
+        assert "presence_penalty" not in request
+        assert request["extra_body"]["provider"] == {"require_parameters": True}
+        with pytest.raises(ValueError, match="Unknown hyperparameter"):
+            provider.generate("test", temperature=0.5)
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_mistral_reasoning_excludes_conflicting_settings(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        provider = OpenRouterProvider(model="mistralai/mistral-5-nano")
+        provider._fetch_supported_parameters = MagicMock(return_value={
+            "top_p", "max_tokens", "frequency_penalty", "presence_penalty"
+        })
+        assert set(provider.get_parameter_ranges()) == {"max_tokens"}
+        with pytest.raises(ValueError, match="Unknown hyperparameter"):
+            provider.generate("test", top_p=0.8)
+        mock_openai.return_value.chat.completions.create.assert_not_called()
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_model_without_token_cap_rejected(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        provider = OpenRouterProvider(model="author/model")
+        provider._fetch_supported_parameters = MagicMock(return_value={"top_p"})
+        with pytest.raises(ValueError, match="max_tokens support"):
+            provider.generate("test")
+        mock_openai.return_value.chat.completions.create.assert_not_called()
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_batch_model_rejected_before_request(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        with pytest.raises(ValueError, match="Batch API"):
+            OpenRouterProvider(model="qwen/qwen4-35b-a3b:batch").generate("test")
+        mock_openai.return_value.chat.completions.create.assert_not_called()
+
+
+class TestOpenRouterMetadata:
+    @patch("hypertune.providers.openrouter_provider.urlopen")
+    def test_loads_bounded_matching_model_record(self, mock_urlopen):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = (
+            b'{"data":{"id":"author/model:free",'
+            b'"supported_parameters":["max_tokens","top_p"]}}'
+        )
+        provider = OpenRouterProvider(model="author/model:free", _metadata_only=True)
+        assert provider._fetch_supported_parameters() == {"max_tokens", "top_p"}
+        mock_urlopen.assert_called_once_with(
+            "https://openrouter.ai/api/v1/model/author/model%3Afree", timeout=8
+        )
+
+    @pytest.mark.parametrize("payload", [
+        b'{"data":{"id":"other/model","supported_parameters":["max_tokens"]}}',
+        b'{"data":{"id":"author/model","supported_parameters":null}}',
+        b'x' * 262145,
+    ])
+    @patch("hypertune.providers.openrouter_provider.urlopen")
+    def test_rejects_bad_metadata(self, mock_urlopen, payload):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = payload
+        provider = OpenRouterProvider(model="author/model", _metadata_only=True)
+        with pytest.raises(RuntimeError, match="model metadata unavailable"):
+            provider._fetch_supported_parameters()
 
 
 class TestAnthropicProvider:

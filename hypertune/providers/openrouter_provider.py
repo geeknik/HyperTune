@@ -1,16 +1,24 @@
 """OpenRouter provider for HyperTune."""
 
+import json
 import logging
 import os
-import re
-from typing import Any, Dict, List
-import warnings
+from typing import Any, Dict, List, Optional, Set
+from urllib.error import URLError
+from urllib.parse import quote
+from urllib.request import urlopen
 
 from openai import OpenAI
 
 from .base import BaseProvider
 
 logger = logging.getLogger(__name__)
+
+# The model advertises these controls, but its active reasoning mode rejects
+# nondefault values. Do not sample settings the provider cannot apply.
+MODEL_PARAMETER_EXCLUSIONS = {
+    "mistralai/mistral-5-nano": {"top_p", "frequency_penalty", "presence_penalty"},
+}
 
 
 class OpenRouterProvider(BaseProvider):
@@ -23,9 +31,11 @@ class OpenRouterProvider(BaseProvider):
         Initialize OpenRouter provider
 
         Args:
-            model: Model to use (default: anthropic/claude-3.5-sonnet)
+            model: Model to use (default: anthropic/claude-sonnet-4.5)
         """
         super().__init__(model)
+        self._metadata_only = _metadata_only
+        self._supported_parameters: Optional[Set[str]] = None
         if _metadata_only:
             self.client = None
             return
@@ -36,6 +46,8 @@ class OpenRouterProvider(BaseProvider):
         self.client = OpenAI(
             base_url="https://openrouter.ai/api/v1",
             api_key=api_key,
+            timeout=30.0,
+            max_retries=0,
             default_headers={
                 "HTTP-Referer": "https://github.com/geeknik/HyperTune",
                 "X-Title": "HyperTune",
@@ -66,51 +78,33 @@ class OpenRouterProvider(BaseProvider):
         if "top_a" in validated_params:
             extra_body["top_a"] = validated_params["top_a"]
 
-        temperature = validated_params.get("temperature", 0.7)
-
-        return self._call_api(prompt, validated_params, extra_body, temperature)
+        return self._call_api(prompt, validated_params, extra_body)
 
     def _call_api(
         self,
         prompt: str,
         validated_params: Dict[str, Any],
         extra_body: Dict[str, Any],
-        temperature: float,
-        retry: bool = True,
     ) -> str:
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
+            request = {
+                "model": self.model,
+                "messages": [
                     {"role": "system", "content": "You are a helpful assistant."},
                     {"role": "user", "content": prompt},
                 ],
-                temperature=temperature,
-                top_p=validated_params.get("top_p", 0.9),
-                max_tokens=validated_params.get("max_tokens", 1024),
-                frequency_penalty=validated_params.get("frequency_penalty", 0.0),
-                presence_penalty=validated_params.get("presence_penalty", 0.0),
-                extra_body=extra_body if extra_body else None,
-            )
+                "max_tokens": validated_params.get("max_tokens", 1024),
+                "extra_body": {**extra_body, "provider": {"require_parameters": True}},
+            }
+            for name in ("temperature", "top_p", "frequency_penalty", "presence_penalty"):
+                if name in validated_params:
+                    request[name] = validated_params[name]
+            response = self.client.chat.completions.create(**request)
             text = response.choices[0].message.content
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Provider returned no text")
             return text
         except Exception as exc:
-            error_str = str(exc)
-            if retry and "temperature must be within" in error_str:
-                match = re.search(
-                    r"temperature must be within \[[\d.]+,\s*([\d.]+)\]", error_str
-                )
-                if match and float(match.group(1)) < temperature:
-                    max_temp = float(match.group(1))
-                    clamped_temp = min(temperature, max_temp)
-                    warnings.warn(
-                        f"Provider temperature limit exceeded. Clamping {temperature} to {clamped_temp}"
-                    )
-                    return self._call_api(
-                        prompt, validated_params, extra_body, clamped_temp, retry=False
-                    )
             logger.error("OpenRouter API request failed (%s)", type(exc).__name__)
             raise RuntimeError("OpenRouter API error") from None
 
@@ -238,6 +232,8 @@ class OpenRouterProvider(BaseProvider):
         return validated
 
     def get_parameter_ranges(self) -> Dict[str, Dict[str, float]]:
+        if self.model.endswith(":batch"):
+            raise ValueError("Batch models require the OpenRouter Batch API")
         ranges = super().get_parameter_ranges()
         ranges.update(
             {
@@ -249,4 +245,35 @@ class OpenRouterProvider(BaseProvider):
                 "top_a": {"min": 0.0, "max": 1.0},
             }
         )
-        return ranges
+        if self._metadata_only:
+            return ranges
+        if self._supported_parameters is None:
+            self._supported_parameters = self._fetch_supported_parameters()
+        if "max_tokens" not in self._supported_parameters:
+            raise ValueError("Model does not advertise max_tokens support")
+        supported = self._supported_parameters - MODEL_PARAMETER_EXCLUSIONS.get(
+            self.model, set()
+        )
+        return {name: value for name, value in ranges.items()
+                if name in supported}
+
+    def _fetch_supported_parameters(self) -> Set[str]:
+        """Load one bounded model record before sending any generation request."""
+        url = "https://openrouter.ai/api/v1/model/" + quote(self.model, safe="/")
+        try:
+            with urlopen(url, timeout=8) as response:
+                payload = response.read(262145)
+            if len(payload) > 262144:
+                raise ValueError("oversized model metadata")
+            record = json.loads(payload)["data"]
+            if record["id"] != self.model:
+                raise ValueError("model metadata mismatch")
+            supported = record["supported_parameters"]
+            if not isinstance(supported, list) or not all(
+                isinstance(name, str) for name in supported
+            ):
+                raise ValueError("invalid model metadata")
+            return set(supported)
+        except (OSError, URLError, ValueError, KeyError, TypeError) as exc:
+            logger.error("OpenRouter model metadata failed (%s)", type(exc).__name__)
+            raise RuntimeError("OpenRouter model metadata unavailable") from None

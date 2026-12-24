@@ -4,6 +4,14 @@ import pytest
 
 
 class TestProviderBranchCoverage:
+    @pytest.fixture(autouse=True)
+    def supported_openrouter_parameters(self):
+        names = {"temperature", "top_p", "max_tokens", "frequency_penalty",
+                 "presence_penalty", "top_k", "repetition_penalty", "min_p", "top_a"}
+        with patch("hypertune.providers.openrouter_provider.OpenRouterProvider._fetch_supported_parameters",
+                   return_value=names):
+            yield
+
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_openai_presence_penalty_validation_paths(self, _mock_openai):
         from hypertune.providers.openai_provider import OpenAIProvider

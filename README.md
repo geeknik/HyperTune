@@ -19,6 +19,10 @@ The current Anthropic adapter varies `max_tokens` only because its current API v
 
 The OpenAI default is `gpt-4.1`, a nonreasoning model compatible with the adapter's sampling controls. OpenAI currently marks it deprecated; specify another model only after checking that model's accepted parameters ([model page](https://developers.openai.com/api/docs/models/gpt-4.1), [Chat Completions reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)).
 
+For OpenRouter, each generation run fetches the selected model's advertised `supported_parameters` once, varies only those settings, and requires the routed endpoint to honor every supplied setting ([Models API](https://openrouter.ai/docs/api_reference/models), [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection)). The request fails if model metadata is unavailable; `max_tokens` is required and defaults to 1024 for direct adapter calls. An endpoint may still reject a value within the adapter's generic range; that sample fails without changing its recorded settings. Model IDs ending in `:batch` require OpenRouter's separate Batch API and are rejected by this synchronous adapter ([Batch API](https://openrouter.ai/blog/announcements/batch-api/)).
+
+As checked on 2026-12-24, `mistralai/mistral-5-nano` advertises `top_p` and repetition penalties but rejects nondefault values while its mandatory reasoning mode is active. HyperTune therefore varies only `max_tokens` for that model. Reasoning models can spend a small output budget entirely on reasoning and return no text; use enough `max_tokens` for the intended prompt ([OpenRouter error guide](https://www.openrouter.ai/docs/api_reference/errors-and-debugging)).
+
 ## Installation
 
 1. Clone this repository:
@@ -182,7 +186,9 @@ These measurements exclude embedding inference, model downloads, and provider ne
 
 ## Verification
 
-On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 151 tests with 94.72% package coverage. The regression tests cover invalid provider inputs, empty responses, keyless provider listing, constant-parameter charts, database selection and input validation, and JSON export replacement and permissions. Provider requests are mocked in the test suite; a live provider request was not part of this verification. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow is configured to run pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 159 tests with 94.92% package coverage. The regression tests cover invalid provider inputs, empty responses, model metadata failures and parameter filtering, keyless provider listing, constant-parameter charts, database selection and input validation, and JSON export replacement and permissions. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow runs pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+
+On 2026-12-24, direct adapter smoke requests with the synthetic prompt “Reply with exactly OK.” returned text from seven of the requested synchronous OpenRouter models: `tencent/hy4.1-flash`, `mistralai/mistral-5-nano`, `deepseek/deepseek-v4.1-flash-1214`, `recursive/flint-v1.1:free`, `meta/muse-glimmer-1.5`, `meta/muse-ember-1.1`, and `upstage/solar-mini-4-5`. The first six used a 128-token cap; Solar Mini also returned text with an 8-token cap. `prime-intellect/intellect-4:free` and `liquid/lfm-3-1.7b:free` returned HTTP 404 because this account's privacy settings exclude their free endpoints. The `qwen/qwen4-35b-a3b:batch` ID was not submitted to the synchronous API. An end-to-end one-iteration CLI run with Solar Mini produced one valid response and a local score; one sample does not establish answer quality or tuning effectiveness.
 
 The built wheel was also installed into a separate virtual environment and its `hypertune --help` command ran from outside the repository. This checks that the console entry point and its module are present in the distribution.
 
