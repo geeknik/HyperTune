@@ -2,8 +2,9 @@
 
 import argparse
 import json
-import logging
+import os
 import sys
+import tempfile
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -80,8 +81,20 @@ def save_results_json(results, args, output_path):
         },
     }
 
-    with open(output_path, "w") as f:
-        json.dump(export_data, f, indent=2, default=str)
+    destination = Path(output_path)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent, delete=False
+        ) as output:
+            temporary_path = Path(output.name)
+            json.dump(export_data, output, indent=2, default=str, allow_nan=False)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary_path, destination)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
     return output_path
 
@@ -209,21 +222,24 @@ def create_analysis_dashboard(results, output_dir="."):
             alpha=0.7,
             edgecolors="white",
         )
-        z = np.polyfit(df["temperature"], df["total_score"], 1)
-        p = np.poly1d(z)
-        temp_range = np.linspace(df["temperature"].min(), df["temperature"].max(), 100)
-        ax4.plot(
-            temp_range,
-            p(temp_range),
-            "--",
-            color="#e74c3c",
-            alpha=0.8,
-            label=f"Trend (r={df['temperature'].corr(df['total_score']):.2f})",
-        )
+        if df["temperature"].nunique() > 1:
+            z = np.polyfit(df["temperature"], df["total_score"], 1)
+            p = np.poly1d(z)
+            temp_range = np.linspace(
+                df["temperature"].min(), df["temperature"].max(), 100
+            )
+            ax4.plot(
+                temp_range,
+                p(temp_range),
+                "--",
+                color="#e74c3c",
+                alpha=0.8,
+                label=f"Trend (r={df['temperature'].corr(df['total_score']):.2f})",
+            )
+            ax4.legend(fontsize=8)
         ax4.set_xlabel("Temperature")
         ax4.set_ylabel("Total Score")
         ax4.set_title("Temperature vs Score (with trend)")
-        ax4.legend(fontsize=8)
         ax4.set_ylim(0, 1.1)
         plt.colorbar(scatter, ax=ax4, shrink=0.8)
 
@@ -338,18 +354,26 @@ def create_hyperparameter_exploration(results, output_dir="."):
             edgecolors="white",
         )
 
-        corr = df[param].corr(df["total_score"])
-        z = np.polyfit(df[param], df["total_score"], 1)
-        p = np.poly1d(z)
-        x_line = np.linspace(df[param].min(), df[param].max(), 100)
-        ax_scatter.plot(x_line, p(x_line), "--", color="#34495e", alpha=0.8)
+        if df[param].nunique() > 1:
+            corr = df[param].corr(df["total_score"])
+            z = np.polyfit(df[param], df["total_score"], 1)
+            p = np.poly1d(z)
+            x_line = np.linspace(df[param].min(), df[param].max(), 100)
+            ax_scatter.plot(x_line, p(x_line), "--", color="#34495e", alpha=0.8)
+            correlation_label = f"r = {corr:.2f}"
+        else:
+            correlation_label = "no parameter variation"
 
         ax_scatter.set_xlabel(param)
         ax_scatter.set_ylabel("Score")
-        ax_scatter.set_title(f"{param}\n(r = {corr:.2f})")
+        ax_scatter.set_title(f"{param}\n({correlation_label})")
         ax_scatter.set_ylim(0, 1.1)
 
         ax_box = axes[1, i]
+        if df[param].nunique() < 2:
+            ax_box.text(0.5, 0.5, "No parameter variation", ha="center")
+            ax_box.set_axis_off()
+            continue
         bins = pd.qcut(df[param], q=min(4, len(df) // 2), duplicates="drop")
         df_temp = df.copy()
         df_temp["bin"] = bins
@@ -501,17 +525,19 @@ Examples:
 
     if not args.prompt:
         parser.error("--prompt is required")
+    if args.top < 1:
+        parser.error("--top must be positive")
 
     print(f"Running HyperTune with {args.iterations} iterations...")
 
     try:
         ht = HyperTune(args.prompt, args.iterations, args.provider, args.model)
         results = ht.run()
+        args.model = ht.provider.model
     except (RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
     except Exception:
-        logging.exception("HyperTune execution failed")
         print("Error: HyperTune execution failed.", file=sys.stderr)
         sys.exit(1)
 
@@ -521,16 +547,20 @@ Examples:
 
     print_results(results, args)
 
-    if args.output:
-        output_path = save_results_json(results, args, args.output)
-        print(f"\nResults saved to: {output_path}")
+    try:
+        if args.output:
+            output_path = save_results_json(results, args, args.output)
+            print(f"\nResults saved to: {output_path}")
 
-    if not args.no_charts:
-        dashboard = create_analysis_dashboard(results)
-        exploration = create_hyperparameter_exploration(results)
-        charts = [c for c in [dashboard, exploration] if c]
-        if charts:
-            print(f"\nCharts saved: {', '.join(str(c) for c in charts)}")
+        if not args.no_charts:
+            dashboard = create_analysis_dashboard(results)
+            exploration = create_hyperparameter_exploration(results)
+            charts = [c for c in [dashboard, exploration] if c]
+            if charts:
+                print(f"\nCharts saved: {', '.join(str(c) for c in charts)}")
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Error saving results: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

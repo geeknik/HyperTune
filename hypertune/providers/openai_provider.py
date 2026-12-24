@@ -2,7 +2,6 @@
 
 import logging
 from typing import Any, Dict, List
-import warnings
 
 from openai import OpenAI
 
@@ -16,7 +15,7 @@ class OpenAIProvider(BaseProvider):
     OpenAI GPT provider
     """
 
-    def __init__(self, model: str = None):
+    def __init__(self, model: str = None, *, _metadata_only: bool = False):
         """
         Initialize OpenAI provider
 
@@ -24,6 +23,9 @@ class OpenAIProvider(BaseProvider):
             model: Model to use (default: gpt-4o)
         """
         super().__init__(model)
+        if _metadata_only:
+            self.client = None
+            return
         self.client = OpenAI()
 
     def generate(self, prompt: str, **hyperparameters) -> str:
@@ -37,6 +39,7 @@ class OpenAIProvider(BaseProvider):
         Returns:
             Generated text response
         """
+        self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
         try:
@@ -52,10 +55,13 @@ class OpenAIProvider(BaseProvider):
                 frequency_penalty=validated_params.get("frequency_penalty", 0.0),
                 presence_penalty=validated_params.get("presence_penalty", 0.0),
             )
-            return response.choices[0].message.content
+            text = response.choices[0].message.content
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Provider returned no text")
+            return text
         except Exception as exc:
-            logger.exception("OpenAI API request failed")
-            raise RuntimeError("OpenAI API error") from exc
+            logger.error("OpenAI API request failed (%s)", type(exc).__name__)
+            raise RuntimeError("OpenAI API error") from None
 
     def get_default_model(self) -> str:
         """
@@ -64,7 +70,7 @@ class OpenAIProvider(BaseProvider):
         Returns:
             Default model name
         """
-        return "gpt-5"
+        return "gpt-4.1"
 
     def get_available_models(self) -> List[str]:
         """
@@ -77,7 +83,6 @@ class OpenAIProvider(BaseProvider):
             # GPT-5 family
             "gpt-5.2",
             "gpt-5.2-pro",
-            "gpt-5",
             "gpt-5-mini",
             "gpt-5-nano",
             # GPT-4 family
@@ -106,31 +111,23 @@ class OpenAIProvider(BaseProvider):
         if "frequency_penalty" in hyperparameters:
             freq_penalty = hyperparameters["frequency_penalty"]
             if (
-                not isinstance(freq_penalty, (int, float))
-                or freq_penalty < -2.0
-                or freq_penalty > 2.0
+                isinstance(freq_penalty, bool)
+                or not isinstance(freq_penalty, (int, float))
+                or not -2.0 <= freq_penalty <= 2.0
             ):
-                warnings.warn(
-                    f"Invalid frequency_penalty value: {freq_penalty}. Using default 0.0"
-                )
-                validated["frequency_penalty"] = 0.0
-            else:
-                validated["frequency_penalty"] = freq_penalty
+                raise ValueError("Invalid frequency_penalty")
+            validated["frequency_penalty"] = freq_penalty
 
         # presence_penalty: -2.0 to 2.0
         if "presence_penalty" in hyperparameters:
             pres_penalty = hyperparameters["presence_penalty"]
             if (
-                not isinstance(pres_penalty, (int, float))
-                or pres_penalty < -2.0
-                or pres_penalty > 2.0
+                isinstance(pres_penalty, bool)
+                or not isinstance(pres_penalty, (int, float))
+                or not -2.0 <= pres_penalty <= 2.0
             ):
-                warnings.warn(
-                    f"Invalid presence_penalty value: {pres_penalty}. Using default 0.0"
-                )
-                validated["presence_penalty"] = 0.0
-            else:
-                validated["presence_penalty"] = pres_penalty
+                raise ValueError("Invalid presence_penalty")
+            validated["presence_penalty"] = pres_penalty
 
         return validated
 

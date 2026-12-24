@@ -22,19 +22,21 @@ class AnthropicProvider(BaseProvider):
     Anthropic Claude provider
     """
 
-    def __init__(self, model: str = None):
+    def __init__(self, model: str = None, *, _metadata_only: bool = False):
         """
         Initialize Anthropic provider
 
         Args:
             model: Model to use (default: claude-3-5-sonnet-20241022)
         """
+        super().__init__(model)
+        if _metadata_only:
+            self.client = None
+            return
         if not ANTHROPIC_AVAILABLE:
             raise ImportError(
                 "anthropic package is required. Install with: pip install anthropic"
             )
-
-        super().__init__(model)
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if not api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable is required")
@@ -52,19 +54,26 @@ class AnthropicProvider(BaseProvider):
         Returns:
             Generated text response
         """
+        self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
         try:
-            response = self.client.messages.create(
-                model=self.model,
-                max_tokens=validated_params.get("max_tokens", 1024),
-                temperature=validated_params.get("temperature", 0.7),
-                messages=[{"role": "user", "content": prompt}],
+            request = {
+                "model": self.model,
+                "max_tokens": validated_params.get("max_tokens", 1024),
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            response = self.client.messages.create(**request)
+            text = "".join(
+                block.text for block in response.content
+                if isinstance(getattr(block, "text", None), str)
             )
-            return response.content[0].text
+            if not text.strip():
+                raise ValueError("Provider returned no text")
+            return text
         except Exception as exc:
-            logger.exception("Anthropic API request failed")
-            raise RuntimeError("Anthropic API error") from exc
+            logger.error("Anthropic API request failed (%s)", type(exc).__name__)
+            raise RuntimeError("Anthropic API error") from None
 
     def get_default_model(self) -> str:
         """
@@ -104,6 +113,6 @@ class AnthropicProvider(BaseProvider):
             Dictionary with parameter ranges
         """
         ranges = super().get_parameter_ranges()
-        # Anthropic temperature range is 0.0 to 1.0
-        ranges["temperature"] = {"min": 0.0, "max": 1.0}
+        ranges.pop("temperature")
+        ranges.pop("top_p")
         return ranges

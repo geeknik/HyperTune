@@ -10,7 +10,7 @@ class TestOpenAIProvider:
         from hypertune.providers.openai_provider import OpenAIProvider
 
         provider = OpenAIProvider()
-        assert provider.model == "gpt-5"
+        assert provider.model == "gpt-4.1"
 
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_init_custom_model(self, mock_openai):
@@ -55,7 +55,7 @@ class TestOpenAIProvider:
 
         provider = OpenAIProvider()
         models = provider.get_available_models()
-        assert "gpt-5" in models
+        assert "gpt-4.1" in models
         assert "gpt-5.2" in models
         assert "gpt-4o" in models
 
@@ -83,10 +83,8 @@ class TestOpenAIProvider:
         from hypertune.providers.openai_provider import OpenAIProvider
 
         provider = OpenAIProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider._validate_provider_specific_params(frequency_penalty=5.0)
-            assert result["frequency_penalty"] == 0.0
+        with pytest.raises(ValueError, match="Invalid frequency_penalty"):
+            provider._validate_provider_specific_params(frequency_penalty=5.0)
 
 
 class TestOpenRouterProvider:
@@ -159,10 +157,8 @@ class TestOpenRouterProvider:
         from hypertune.providers.openrouter_provider import OpenRouterProvider
 
         provider = OpenRouterProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider._validate_provider_specific_params(top_k=-5)
-            assert "top_k" not in result
+        with pytest.raises(ValueError, match="Invalid top_k"):
+            provider._validate_provider_specific_params(top_k=-5)
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -179,10 +175,8 @@ class TestOpenRouterProvider:
         from hypertune.providers.openrouter_provider import OpenRouterProvider
 
         provider = OpenRouterProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider._validate_provider_specific_params(repetition_penalty=3.0)
-            assert "repetition_penalty" not in result
+        with pytest.raises(ValueError, match="Invalid repetition_penalty"):
+            provider._validate_provider_specific_params(repetition_penalty=3.0)
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -199,10 +193,8 @@ class TestOpenRouterProvider:
         from hypertune.providers.openrouter_provider import OpenRouterProvider
 
         provider = OpenRouterProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider._validate_provider_specific_params(min_p=1.5)
-            assert "min_p" not in result
+        with pytest.raises(ValueError, match="Invalid min_p"):
+            provider._validate_provider_specific_params(min_p=1.5)
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -219,10 +211,8 @@ class TestOpenRouterProvider:
         from hypertune.providers.openrouter_provider import OpenRouterProvider
 
         provider = OpenRouterProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider._validate_provider_specific_params(top_a=-0.1)
-            assert "top_a" not in result
+        with pytest.raises(ValueError, match="Invalid top_a"):
+            provider._validate_provider_specific_params(top_a=-0.1)
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -363,9 +353,5 @@ class TestGeminiProvider:
         from hypertune.providers.gemini_provider import GeminiProvider
 
         instance = MagicMock(spec=GeminiProvider)
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = GeminiProvider._validate_provider_specific_params(
-                instance, top_k=100
-            )
-            assert result["top_k"] == 40
+        with pytest.raises(ValueError, match="Invalid top_k"):
+            GeminiProvider._validate_provider_specific_params(instance, top_k=100)

@@ -1,12 +1,19 @@
 import math
 from collections import Counter
+from functools import lru_cache
 from typing import Optional
 
 import nltk
+import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 from .nltk_utils import ensure_nltk_resources
 
 SentenceTransformer = None
+
+
+@lru_cache(maxsize=1)
+def _create_embedding_model(transformer_type):
+    return transformer_type("all-MiniLM-L6-v2")
 
 
 def get_embedding_model():
@@ -17,7 +24,7 @@ def get_embedding_model():
         except ImportError as exc:
             raise RuntimeError("sentence-transformers is required for scoring") from exc
         SentenceTransformer = _SentenceTransformer
-    return SentenceTransformer("all-MiniLM-L6-v2")
+    return _create_embedding_model(SentenceTransformer)
 
 
 def perplexity_score(text: str) -> Optional[float]:
@@ -66,11 +73,11 @@ def semantic_coherence(text: str) -> float:
         return 0.0
 
     ensure_nltk_resources(("punkt", "punkt_tab"))
-    model = get_embedding_model()
     sentences = nltk.sent_tokenize(text)
     if len(sentences) < 2:
         return 1.0
 
+    model = get_embedding_model()
     embeddings = model.encode(sentences)
     if len(embeddings) < 2:
         return 1.0
@@ -86,17 +93,17 @@ def semantic_coherence(text: str) -> float:
 
 def factual_accuracy(text: str) -> Optional[float]:
     """
-    Estimate factual consistency using internal contradiction detection.
+    Estimate average semantic similarity across sentence pairs.
 
-    This is a heuristic based on semantic self-consistency, not true fact-checking.
-    Higher scores indicate more internally consistent statements.
+    This is not fact-checking or contradiction detection. Similar sentences can
+    make contradictory claims, so this score must not be treated as accuracy.
     Returns None for empty text or single-sentence text.
 
     Args:
         text: Input text to analyze
 
     Returns:
-        Consistency score (0.0-1.0) or None if insufficient text
+        Similarity score (0.0-1.0) or None if insufficient text
     """
     if not text or not text.strip():
         return None
@@ -107,16 +114,16 @@ def factual_accuracy(text: str) -> Optional[float]:
         return None
 
     model = get_embedding_model()
-    embeddings = model.encode(sentences)
-
-    similarities = []
-    for i in range(len(embeddings)):
-        for j in range(i + 1, len(embeddings)):
-            sim = cosine_similarity([embeddings[i]], [embeddings[j]])[0][0]
-            similarities.append(sim)
-
-    if not similarities:
+    embeddings = np.asarray(model.encode(sentences), dtype=float)
+    if len(embeddings) < 2:
         return None
 
-    avg_sim = sum(similarities) / len(similarities)
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    normalized = np.divide(
+        embeddings, norms, out=np.zeros_like(embeddings), where=norms != 0
+    )
+    vector_sum = normalized.sum(axis=0)
+    pair_sum = (np.dot(vector_sum, vector_sum) - np.sum(normalized**2)) / 2
+    pair_count = len(normalized) * (len(normalized) - 1) / 2
+    avg_sim = pair_sum / pair_count
     return float(max(0.0, min(1.0, avg_sim)))

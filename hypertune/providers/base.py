@@ -4,7 +4,8 @@ Base provider interface for all LLM providers
 
 from abc import ABC, abstractmethod
 from typing import Dict, Any, List, Optional
-import warnings
+
+MAX_PROMPT_CHARS = 10_000
 
 
 class BaseProvider(ABC):
@@ -20,6 +21,13 @@ class BaseProvider(ABC):
             model: The model to use. If None, uses the provider's default model.
         """
         self.model = model or self.get_default_model()
+
+    @staticmethod
+    def validate_prompt(prompt: str) -> None:
+        """Reject invalid or unbounded prompts before an API request."""
+        if (not isinstance(prompt, str) or len(prompt) > MAX_PROMPT_CHARS
+                or not prompt.strip()):
+            raise ValueError(f"prompt must contain 1 to {MAX_PROMPT_CHARS} characters")
 
     @abstractmethod
     def generate(self, prompt: str, **hyperparameters) -> str:
@@ -57,40 +65,41 @@ class BaseProvider(ABC):
 
     def validate_hyperparameters(self, **hyperparameters) -> Dict[str, Any]:
         """
-        Validate and normalize hyperparameters for this provider
+        Validate hyperparameters for this provider
 
         Args:
             **hyperparameters: Input hyperparameters
 
         Returns:
-            Validated and normalized hyperparameters
+            Validated hyperparameters
         """
         validated = {}
+        ranges = self.get_parameter_ranges()
+        unknown = hyperparameters.keys() - ranges.keys()
+        if unknown:
+            raise ValueError(f"Unknown hyperparameter(s): {', '.join(sorted(unknown))}")
 
         # Common parameters
         if 'temperature' in hyperparameters:
             temp = hyperparameters['temperature']
-            if not isinstance(temp, (int, float)) or temp < 0 or temp > 2:
-                warnings.warn(f"Invalid temperature value: {temp}. Using default 0.7")
-                validated['temperature'] = 0.7
-            else:
-                validated['temperature'] = temp
+            if (isinstance(temp, bool) or not isinstance(temp, (int, float))
+                    or not ranges['temperature']['min'] <= temp <= ranges['temperature']['max']):
+                raise ValueError("Invalid temperature")
+            validated['temperature'] = temp
 
         if 'top_p' in hyperparameters:
             top_p = hyperparameters['top_p']
-            if not isinstance(top_p, (int, float)) or top_p < 0 or top_p > 1:
-                warnings.warn(f"Invalid top_p value: {top_p}. Using default 0.9")
-                validated['top_p'] = 0.9
-            else:
-                validated['top_p'] = top_p
+            if (isinstance(top_p, bool) or not isinstance(top_p, (int, float))
+                    or not ranges['top_p']['min'] <= top_p <= ranges['top_p']['max']):
+                raise ValueError("Invalid top_p")
+            validated['top_p'] = top_p
 
         if 'max_tokens' in hyperparameters:
             max_tokens = hyperparameters['max_tokens']
-            if not isinstance(max_tokens, int) or max_tokens < 1:
-                warnings.warn(f"Invalid max_tokens value: {max_tokens}. Using default 1024")
-                validated['max_tokens'] = 1024
-            else:
-                validated['max_tokens'] = max_tokens
+            if (isinstance(max_tokens, bool) or not isinstance(max_tokens, int)
+                    or not ranges['max_tokens']['min'] <= max_tokens <= ranges['max_tokens']['max']):
+                raise ValueError("Invalid max_tokens")
+            validated['max_tokens'] = max_tokens
 
         # Provider-specific validation
         validated.update(self._validate_provider_specific_params(**hyperparameters))

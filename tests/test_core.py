@@ -4,6 +4,30 @@ import numpy as np
 
 
 class TestHyperTune:
+    @pytest.mark.parametrize(
+        ("prompt", "iterations"),
+        [
+            ("", 1),
+            ("   ", 1),
+            (None, 1),
+            ("x" * 10_001, 1),
+            ("valid", 0),
+            ("valid", -1),
+            ("valid", True),
+            ("valid", 1.5),
+            ("valid", 1_001),
+        ],
+    )
+    @patch("hypertune.core.ProviderFactory")
+    def test_rejects_invalid_input_before_provider_creation(
+        self, mock_factory, prompt, iterations
+    ):
+        from hypertune.core import HyperTune
+
+        with pytest.raises(ValueError):
+            HyperTune(prompt, iterations)
+        mock_factory.create_provider.assert_not_called()
+
     @patch("hypertune.core.ProviderFactory")
     def test_init_default_provider(self, mock_factory):
         mock_provider = MagicMock()
@@ -53,12 +77,12 @@ class TestHyperTune:
         assert all("hyperparameters" in r for r in results)
 
     @patch("hypertune.core.ProviderFactory")
-    def test_generate_handles_errors(self, mock_factory):
+    def test_generate_handles_errors(self, mock_factory, caplog):
         mock_provider = MagicMock()
         mock_provider.get_parameter_ranges.return_value = {
             "temperature": {"min": 0.0, "max": 1.0},
         }
-        mock_provider.generate.side_effect = Exception("API Error")
+        mock_provider.generate.side_effect = Exception("sensitive prompt and token")
         mock_factory.create_provider.return_value = mock_provider
 
         from hypertune.core import HyperTune
@@ -67,6 +91,19 @@ class TestHyperTune:
         results = ht.generate()
 
         assert len(results) == 0
+        assert "sensitive prompt and token" not in caplog.text
+        assert "Exception" in caplog.text
+
+    @pytest.mark.parametrize("response", [None, "", "   ", "x" * 100_001])
+    @patch("hypertune.core.ProviderFactory")
+    def test_generate_discards_invalid_provider_response(self, mock_factory, response):
+        from hypertune.core import HyperTune
+
+        mock_provider = mock_factory.create_provider.return_value
+        mock_provider.get_parameter_ranges.return_value = {}
+        mock_provider.generate.return_value = response
+
+        assert HyperTune("Test", iterations=1).generate() == []
 
     @patch("hypertune.core.ProviderFactory")
     def test_evaluate_coherence_single_sentence(self, mock_factory):
@@ -90,6 +127,50 @@ class TestHyperTune:
         score = ht.evaluate_coherence(text)
 
         assert 0 <= score <= 1
+
+    @patch("hypertune.core.ProviderFactory")
+    @patch("hypertune.core.get_embedding_model")
+    @patch("hypertune.core.sent_tokenize")
+    @patch("hypertune.core.ensure_nltk_resources")
+    def test_evaluate_coherence_matches_pairwise_cosine(
+        self, _resources, mock_sentences, mock_model, mock_factory
+    ):
+        from sklearn.metrics.pairwise import cosine_similarity
+        from hypertune.core import HyperTune
+
+        mock_factory.create_provider.return_value = MagicMock()
+        mock_sentences.return_value = ["one", "two", "three", "four"]
+        embeddings = np.array(
+            [[1.0, 2.0, 0.0], [2.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 1.0]]
+        )
+        mock_model.return_value.encode.return_value = embeddings
+        expected = np.mean(
+            [
+                cosine_similarity([left], [right])[0][0]
+                for left, right in zip(embeddings[:-1], embeddings[1:])
+            ]
+        )
+
+        ht = HyperTune("Test", iterations=1)
+        assert ht.evaluate_coherence("Multiple sentences.") == pytest.approx(
+            ht._calibrate_coherence(expected)
+        )
+
+    @patch("hypertune.core.ProviderFactory")
+    def test_evaluate_coherence_stripped_empty_text(self, mock_factory):
+        from hypertune.core import HyperTune
+
+        mock_factory.create_provider.return_value = MagicMock()
+        tune = HyperTune("Test", iterations=1)
+        assert tune.evaluate_coherence("https://example.com") == 0.0
+
+    @patch("hypertune.core.ProviderFactory")
+    def test_evaluate_relevance_stripped_empty_text(self, mock_factory):
+        from hypertune.core import HyperTune
+
+        mock_factory.create_provider.return_value = MagicMock()
+        tune = HyperTune("Test", iterations=1)
+        assert tune.evaluate_relevance("https://example.com", "Test") == 0.0
 
     @patch("hypertune.core.ProviderFactory")
     def test_evaluate_relevance(self, mock_factory):

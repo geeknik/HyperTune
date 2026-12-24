@@ -13,7 +13,39 @@ def test_database_insert_and_query_roundtrip():
         "SELECT prompt, output, temperature, top_p, score FROM results"
     ).fetchone()
     assert row == ("prompt", "output", 0.7, 0.9, 0.8)
-    assert db.get_best_params("prompt") is None
+    assert db.get_best_params("prompt") == {"temperature": 0.7, "top_p": 0.9}
+    assert db.get_best_params("other prompt") is None
+
+
+def test_database_best_params_uses_highest_score_and_newest_tie():
+    from hypertune.database import Database
+
+    db = Database(":memory:")
+    db.insert_result("prompt", "first", 0.2, 0.8, 0.6)
+    db.insert_result("other", "unrelated", 0.9, 0.9, 1.0)
+    db.insert_result("prompt", "best", 0.4, 0.7, 0.9)
+    db.insert_result("prompt", "newest tie", 0.5, 0.6, 0.9)
+    # Older database files may contain rows written before input validation.
+    db.conn.execute(
+        "INSERT INTO results (prompt, output, temperature, top_p, score) VALUES (?, ?, ?, ?, ?)",
+        ("prompt", "invalid old row", 0.3, 0.5, 3.0),
+    )
+
+    assert db.get_best_params("prompt") == {"temperature": 0.5, "top_p": 0.6}
+    with pytest.raises(ValueError, match="prompt must contain"):
+        db.get_best_params(" ")
+
+
+def test_database_rejects_malformed_result_without_writing():
+    from hypertune.database import Database
+
+    db = Database(":memory:")
+    with pytest.raises(ValueError, match="invalid score"):
+        db.insert_result("prompt", "output", 0.7, 0.9, float("nan"))
+    with pytest.raises(ValueError, match="output must contain"):
+        db.insert_result("prompt", "x" * 100_001, 0.7, 0.9, 0.8)
+
+    assert db.conn.execute("SELECT count(*) FROM results").fetchone()[0] == 0
 
 
 def test_hyperpredictor_train_and_predict_delegate_to_model():

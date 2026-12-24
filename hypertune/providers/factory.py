@@ -1,6 +1,7 @@
 """Factory for creating LLM provider instances."""
 
 import logging
+import inspect
 from typing import Optional, List
 
 from .base import BaseProvider
@@ -56,7 +57,11 @@ class ProviderFactory:
         Raises:
             ValueError: If provider is not registered
         """
-        provider = ProviderFactory.create_provider(provider_name)
+        provider_class = ProviderRegistry.get_provider_class(provider_name)
+        if "_metadata_only" in inspect.signature(provider_class).parameters:
+            provider = provider_class(_metadata_only=True)
+        else:
+            provider = provider_class()
         return provider.get_provider_info()
 
     @staticmethod
@@ -71,8 +76,11 @@ class ProviderFactory:
         for provider_name in ProviderRegistry.list_providers():
             try:
                 all_info[provider_name] = ProviderFactory.get_provider_info(provider_name)
-            except Exception:
-                logger.exception("Failed to load provider info for %s", provider_name)
+            except Exception as exc:
+                logger.error(
+                    "Failed to load provider info for %s (%s)",
+                    provider_name, type(exc).__name__,
+                )
                 all_info[provider_name] = {"error": "Provider unavailable"}
 
         return all_info

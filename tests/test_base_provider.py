@@ -1,6 +1,5 @@
 import pytest
-import warnings
-from hypertune.providers.base import BaseProvider
+from hypertune.providers.base import BaseProvider, MAX_PROMPT_CHARS
 
 
 class ConcreteProvider(BaseProvider):
@@ -28,47 +27,35 @@ class TestBaseProvider:
         result = provider.validate_hyperparameters(temperature=0.5)
         assert result["temperature"] == 0.5
 
-    def test_validate_temperature_invalid_warns(self):
+    def test_validate_temperature_invalid_raises(self):
         provider = ConcreteProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider.validate_hyperparameters(temperature=5.0)
-            assert len(w) == 1
-            assert "Invalid temperature" in str(w[0].message)
-            assert result["temperature"] == 0.7
+        with pytest.raises(ValueError, match="Invalid temperature"):
+            provider.validate_hyperparameters(temperature=5.0)
 
-    def test_validate_temperature_negative_warns(self):
+    def test_validate_temperature_negative_raises(self):
         provider = ConcreteProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider.validate_hyperparameters(temperature=-1)
-            assert result["temperature"] == 0.7
+        with pytest.raises(ValueError, match="Invalid temperature"):
+            provider.validate_hyperparameters(temperature=-1)
 
     def test_validate_top_p_valid(self):
         provider = ConcreteProvider()
         result = provider.validate_hyperparameters(top_p=0.8)
         assert result["top_p"] == 0.8
 
-    def test_validate_top_p_invalid_warns(self):
+    def test_validate_top_p_invalid_raises(self):
         provider = ConcreteProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider.validate_hyperparameters(top_p=1.5)
-            assert len(w) == 1
-            assert result["top_p"] == 0.9
+        with pytest.raises(ValueError, match="Invalid top_p"):
+            provider.validate_hyperparameters(top_p=1.5)
 
     def test_validate_max_tokens_valid(self):
         provider = ConcreteProvider()
         result = provider.validate_hyperparameters(max_tokens=512)
         assert result["max_tokens"] == 512
 
-    def test_validate_max_tokens_invalid_warns(self):
+    def test_validate_max_tokens_invalid_raises(self):
         provider = ConcreteProvider()
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            result = provider.validate_hyperparameters(max_tokens=0)
-            assert len(w) == 1
-            assert result["max_tokens"] == 1024
+        with pytest.raises(ValueError, match="Invalid max_tokens"):
+            provider.validate_hyperparameters(max_tokens=0)
 
     def test_validate_multiple_params(self):
         provider = ConcreteProvider()
@@ -78,6 +65,34 @@ class TestBaseProvider:
         assert result["temperature"] == 0.7
         assert result["top_p"] == 0.9
         assert result["max_tokens"] == 256
+
+    @pytest.mark.parametrize(
+        "parameter,value",
+        [
+            ("temperature", float("nan")),
+            ("temperature", float("inf")),
+            ("top_p", float("nan")),
+            ("top_p", True),
+            ("max_tokens", True),
+            ("max_tokens", 8193),
+        ],
+    )
+    def test_invalid_numeric_values_raise(self, parameter, value):
+        provider = ConcreteProvider()
+        with pytest.raises(ValueError, match=f"Invalid {parameter}"):
+            provider.validate_hyperparameters(**{parameter: value})
+
+    def test_unknown_parameter_raises(self):
+        with pytest.raises(ValueError, match="Unknown hyperparameter.*temprature"):
+            ConcreteProvider().validate_hyperparameters(temprature=0.5)
+
+    @pytest.mark.parametrize("prompt", [None, "", " \t ", "x" * (MAX_PROMPT_CHARS + 1)])
+    def test_invalid_prompt_raises(self, prompt):
+        with pytest.raises(ValueError, match="prompt must contain"):
+            ConcreteProvider.validate_prompt(prompt)
+
+    def test_prompt_at_limit_is_valid(self):
+        ConcreteProvider.validate_prompt("x" * MAX_PROMPT_CHARS)
 
     def test_get_parameter_ranges(self):
         provider = ConcreteProvider()

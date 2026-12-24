@@ -18,7 +18,7 @@ class OpenRouterProvider(BaseProvider):
     OpenRouter provider - provides access to hundreds of LLM models
     """
 
-    def __init__(self, model: str = None):
+    def __init__(self, model: str = None, *, _metadata_only: bool = False):
         """
         Initialize OpenRouter provider
 
@@ -26,6 +26,9 @@ class OpenRouterProvider(BaseProvider):
             model: Model to use (default: anthropic/claude-3.5-sonnet)
         """
         super().__init__(model)
+        if _metadata_only:
+            self.client = None
+            return
         api_key = os.getenv("OPENROUTER_API_KEY")
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY environment variable is required")
@@ -50,6 +53,7 @@ class OpenRouterProvider(BaseProvider):
         Returns:
             Generated text response
         """
+        self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
         extra_body = {}
@@ -88,14 +92,17 @@ class OpenRouterProvider(BaseProvider):
                 presence_penalty=validated_params.get("presence_penalty", 0.0),
                 extra_body=extra_body if extra_body else None,
             )
-            return response.choices[0].message.content
+            text = response.choices[0].message.content
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Provider returned no text")
+            return text
         except Exception as exc:
             error_str = str(exc)
             if retry and "temperature must be within" in error_str:
                 match = re.search(
                     r"temperature must be within \[[\d.]+,\s*([\d.]+)\]", error_str
                 )
-                if match:
+                if match and float(match.group(1)) < temperature:
                     max_temp = float(match.group(1))
                     clamped_temp = min(temperature, max_temp)
                     warnings.warn(
@@ -104,8 +111,8 @@ class OpenRouterProvider(BaseProvider):
                     return self._call_api(
                         prompt, validated_params, extra_body, clamped_temp, retry=False
                     )
-            logger.exception("OpenRouter API request failed")
-            raise RuntimeError("OpenRouter API error") from exc
+            logger.error("OpenRouter API request failed (%s)", type(exc).__name__)
+            raise RuntimeError("OpenRouter API error") from None
 
     def get_default_model(self) -> str:
         """
@@ -176,69 +183,57 @@ class OpenRouterProvider(BaseProvider):
         if "frequency_penalty" in hyperparameters:
             freq_penalty = hyperparameters["frequency_penalty"]
             if (
-                not isinstance(freq_penalty, (int, float))
-                or freq_penalty < -2.0
-                or freq_penalty > 2.0
+                isinstance(freq_penalty, bool)
+                or not isinstance(freq_penalty, (int, float))
+                or not -2.0 <= freq_penalty <= 2.0
             ):
-                warnings.warn(
-                    f"Invalid frequency_penalty value: {freq_penalty}. Using default 0.0"
-                )
-                validated["frequency_penalty"] = 0.0
-            else:
-                validated["frequency_penalty"] = freq_penalty
+                raise ValueError("Invalid frequency_penalty")
+            validated["frequency_penalty"] = freq_penalty
 
         # presence_penalty: -2.0 to 2.0
         if "presence_penalty" in hyperparameters:
             pres_penalty = hyperparameters["presence_penalty"]
             if (
-                not isinstance(pres_penalty, (int, float))
-                or pres_penalty < -2.0
-                or pres_penalty > 2.0
+                isinstance(pres_penalty, bool)
+                or not isinstance(pres_penalty, (int, float))
+                or not -2.0 <= pres_penalty <= 2.0
             ):
-                warnings.warn(
-                    f"Invalid presence_penalty value: {pres_penalty}. Using default 0.0"
-                )
-                validated["presence_penalty"] = 0.0
-            else:
-                validated["presence_penalty"] = pres_penalty
+                raise ValueError("Invalid presence_penalty")
+            validated["presence_penalty"] = pres_penalty
 
         # top_k: 0 or above (0 disables)
         if "top_k" in hyperparameters:
             top_k = hyperparameters["top_k"]
-            if not isinstance(top_k, int) or top_k < 0:
-                warnings.warn(f"Invalid top_k value: {top_k}. Skipping parameter.")
-            else:
-                validated["top_k"] = top_k
+            if isinstance(top_k, bool) or not isinstance(top_k, int) or not 0 <= top_k <= 100:
+                raise ValueError("Invalid top_k")
+            validated["top_k"] = top_k
 
         # repetition_penalty: 0.0 to 2.0
         if "repetition_penalty" in hyperparameters:
             rep_penalty = hyperparameters["repetition_penalty"]
             if (
-                not isinstance(rep_penalty, (int, float))
-                or rep_penalty < 0.0
-                or rep_penalty > 2.0
+                isinstance(rep_penalty, bool)
+                or not isinstance(rep_penalty, (int, float))
+                or not 0.0 <= rep_penalty <= 2.0
             ):
-                warnings.warn(
-                    f"Invalid repetition_penalty value: {rep_penalty}. Skipping parameter."
-                )
-            else:
-                validated["repetition_penalty"] = rep_penalty
+                raise ValueError("Invalid repetition_penalty")
+            validated["repetition_penalty"] = rep_penalty
 
         # min_p: 0.0 to 1.0
         if "min_p" in hyperparameters:
             min_p = hyperparameters["min_p"]
-            if not isinstance(min_p, (int, float)) or min_p < 0.0 or min_p > 1.0:
-                warnings.warn(f"Invalid min_p value: {min_p}. Skipping parameter.")
-            else:
-                validated["min_p"] = min_p
+            if (isinstance(min_p, bool) or not isinstance(min_p, (int, float))
+                    or not 0.0 <= min_p <= 1.0):
+                raise ValueError("Invalid min_p")
+            validated["min_p"] = min_p
 
         # top_a: 0.0 to 1.0
         if "top_a" in hyperparameters:
             top_a = hyperparameters["top_a"]
-            if not isinstance(top_a, (int, float)) or top_a < 0.0 or top_a > 1.0:
-                warnings.warn(f"Invalid top_a value: {top_a}. Skipping parameter.")
-            else:
-                validated["top_a"] = top_a
+            if (isinstance(top_a, bool) or not isinstance(top_a, (int, float))
+                    or not 0.0 <= top_a <= 1.0):
+                raise ValueError("Invalid top_a")
+            validated["top_a"] = top_a
 
         return validated
 

@@ -2,7 +2,8 @@
 
 from typing import Any
 
-__all__ = ["HyperTune", "Database", "HyperPredictor"]
+# These names are resolved by __getattr__ to keep imports lazy.
+__all__ = ["HyperTune", "Database", "HyperPredictor"]  # pylint: disable=undefined-all-variable
 
 
 def __getattr__(name: str) -> Any:

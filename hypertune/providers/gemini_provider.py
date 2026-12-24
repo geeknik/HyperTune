@@ -3,7 +3,6 @@
 import logging
 import os
 from typing import Any, Dict, List
-import warnings
 
 from .base import BaseProvider
 
@@ -23,19 +22,21 @@ class GeminiProvider(BaseProvider):
     Google Gemini provider
     """
 
-    def __init__(self, model: str = None):
+    def __init__(self, model: str = None, *, _metadata_only: bool = False):
         """
         Initialize Google Gemini provider
 
         Args:
             model: Model to use (default: gemini-2.5-pro)
         """
+        super().__init__(model)
+        if _metadata_only:
+            self.client = None
+            return
         if not GOOGLE_AI_AVAILABLE:
             raise ImportError(
                 "google-genai package is required. Install with: pip install google-genai"
             )
-
-        super().__init__(model)
         api_key = os.getenv("GOOGLE_API_KEY")
         if not api_key:
             raise ValueError("GOOGLE_API_KEY environment variable is required")
@@ -53,6 +54,7 @@ class GeminiProvider(BaseProvider):
         Returns:
             Generated text response
         """
+        self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
         try:
@@ -68,10 +70,13 @@ class GeminiProvider(BaseProvider):
                 contents=prompt,
                 config=config,
             )
-            return response.text
+            text = response.text
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Provider returned no text")
+            return text
         except Exception as exc:
-            logger.exception("Google Gemini API request failed")
-            raise RuntimeError("Google Gemini API error") from exc
+            logger.error("Google Gemini API request failed (%s)", type(exc).__name__)
+            raise RuntimeError("Google Gemini API error") from None
 
     def get_default_model(self) -> str:
         """
@@ -120,11 +125,9 @@ class GeminiProvider(BaseProvider):
         # top_k: 1 to 40
         if "top_k" in hyperparameters:
             top_k = hyperparameters["top_k"]
-            if not isinstance(top_k, int) or top_k < 1 or top_k > 40:
-                warnings.warn(f"Invalid top_k value: {top_k}. Using default 40")
-                validated["top_k"] = 40
-            else:
-                validated["top_k"] = top_k
+            if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 40:
+                raise ValueError("Invalid top_k")
+            validated["top_k"] = top_k
 
         return validated
 

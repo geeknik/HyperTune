@@ -5,7 +5,8 @@ from setuptools import setup, find_packages
 setup(
     name="hypertune",
     version="0.2",
-    packages=find_packages(),
+    packages=find_packages(exclude=("tests", "tests.*")),
+    py_modules=["cli"],
     install_requires=[
         "openai",
         "anthropic",

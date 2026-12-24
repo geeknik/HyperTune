@@ -1,34 +1,23 @@
 # HyperTune
 
-HyperTune is an advanced tool for optimizing and analyzing text generation using multiple LLM providers. It explores various hyperparameter combinations to produce high-quality responses to given prompts, and provides comprehensive analysis of the results.
+HyperTune samples generation settings for a selected LLM provider, scores the responses with local heuristics, and shows the results in the terminal and optional PNG charts. It is an exploration tool: a high score is not proof that an answer is correct or that the sampled settings are optimal.
 
 ## Features
 
 - **Multi-Provider Support**: Works with OpenAI, Anthropic Claude, Google Gemini, and OpenRouter
-- **Semantic Scoring**: Uses sentence embeddings for accurate coherence and relevance measurement
-- **Quality Detection**: Automatically penalizes degenerate outputs (repetitive text, garbage responses)
-- **JSON Export**: Save full results with metadata for further analysis
-- **Interactive Dashboards**: Generate insightful visualizations of hyperparameter impact
+- **Semantic Scoring**: Uses sentence embeddings to estimate coherence and prompt relevance
+- **Quality Detection**: Penalizes some repetitive or degenerate outputs
+- **JSON Export**: Saves full responses and run metadata for further analysis
+- **PNG Charts**: Plots scores and sampled parameters when enough results are available
 - **Flexible Output**: Control verbosity with truncation and top-N display options
 
 ## Supported Providers
 
-### OpenAI
-- Models: GPT-5.2, GPT-5.2-pro, GPT-5, GPT-5-mini, GPT-5-nano, GPT-4.1
-- Open-weight: gpt-oss-120b, gpt-oss-20b
-- Parameters: temperature, top_p, max_tokens, frequency_penalty, presence_penalty
+The built-in adapters are OpenAI, Anthropic, Google Gemini, and OpenRouter. Run `hypertune --list-providers` to see their configured default and example model IDs. This list is local metadata; model availability and accepted settings depend on your provider account and can change.
 
-### Anthropic Claude
-- Models: Claude Opus 4.5, Claude Sonnet 4.5, Claude Haiku 4.5
-- Parameters: temperature, top_p, max_tokens
+The current Anthropic adapter varies `max_tokens` only because its current API version does not accept `temperature` or `top_p` ([Anthropic Messages API](https://platform.claude.com/docs/en/build-with-claude/working-with-messages)). Direct provider calls reject unknown or out-of-range settings before making a request.
 
-### Google Gemini
-- Models: Gemini 3 Pro, Gemini 3 Flash, Gemini 2.5 Pro, Gemini 2.5 Flash, Gemini 2.5 Flash-Lite
-- Parameters: temperature, top_p, max_tokens, top_k
-
-### OpenRouter
-- Models: Access to hundreds of models including all OpenAI, Anthropic, Google, Meta, Mistral, and more
-- Parameters: temperature, top_p, max_tokens, frequency_penalty, presence_penalty
+The OpenAI default is `gpt-4.1`, a nonreasoning model compatible with the adapter's sampling controls. OpenAI currently marks it deprecated; specify another model only after checking that model's accepted parameters ([model page](https://developers.openai.com/api/docs/models/gpt-4.1), [Chat Completions reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)).
 
 ## Installation
 
@@ -36,25 +25,25 @@ HyperTune is an advanced tool for optimizing and analyzing text generation using
    ```bash
    git clone https://github.com/geeknik/hypertune
    cd hypertune
-   python -m venv venv && source venv/bin/activate
+   python3.12 -m venv .venv && source .venv/bin/activate
    ```
 
-2. Install the required dependencies:
+2. Install HyperTune and its declared dependencies:
    ```bash
-   pip install openai anthropic google-genai scikit-learn nltk matplotlib seaborn pandas sentence-transformers
+   python -m pip install -e .
+   python -m nltk.downloader punkt punkt_tab stopwords
    ```
 
-3. Set up your API keys as environment variables:
+3. Set the API key for the provider you will use:
    ```bash
    export OPENAI_API_KEY='your-openai-api-key-here'
-   export ANTHROPIC_API_KEY='your-anthropic-api-key-here'
-   export GOOGLE_API_KEY='your-google-api-key-here'
-   export OPENROUTER_API_KEY='your-openrouter-api-key-here'
    ```
+
+   For other providers, use `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, or `OPENROUTER_API_KEY`. The first scoring run may download the embedding model. Missing NLTK data causes an error with the install command.
 
 ## Testing
 
-Run tests in a local virtual environment:
+Run the repository test suite in a local virtual environment:
 
 ```bash
 make setup
@@ -66,7 +55,7 @@ make test
 ### Basic Usage
 
 ```bash
-python cli.py --prompt "Your prompt here" --iterations 10
+hypertune --prompt "Your prompt here" --iterations 10
 ```
 
 ### CLI Options
@@ -74,11 +63,11 @@ python cli.py --prompt "Your prompt here" --iterations 10
 | Option | Description |
 |--------|-------------|
 | `--prompt` | Input prompt for generation (required) |
-| `--iterations` | Number of iterations (default: 5) |
+| `--iterations` | Number of attempts, 1–1,000 (default: 5) |
 | `--provider` | LLM provider: openai, anthropic, gemini, openrouter (default: openai) |
 | `--model` | Specific model to use (uses provider default if not specified) |
 | `--output FILE` | Save full results to JSON file |
-| `--top N` | Number of top results to display (default: 3) |
+| `--top N` | Positive number of top results to display (default: 3) |
 | `--full` | Show full response text (default: truncated to 500 chars) |
 | `--no-charts` | Disable chart generation |
 | `--list-providers` | List available providers and models |
@@ -87,16 +76,16 @@ python cli.py --prompt "Your prompt here" --iterations 10
 
 ```bash
 # Basic run with OpenAI
-python cli.py --prompt "Explain quantum computing" --iterations 10
+hypertune --prompt "Explain quantum computing" --iterations 10
 
 # Use Anthropic and save results
-python cli.py --prompt "Write a poem" --provider anthropic --output results.json
+hypertune --prompt "Write a poem" --provider anthropic --output results.json
 
-# OpenRouter with specific model, show all responses
-python cli.py --prompt "Summarize AI" --provider openrouter --model meta-llama/llama-3.1-70b-instruct --top 10 --full
+# Inspect configured providers without making a generation request
+hypertune --list-providers
 
 # Quick run without charts
-python cli.py --prompt "Hello world" --iterations 3 --no-charts
+hypertune --prompt "Hello world" --iterations 3 --no-charts
 ```
 
 ## Output
@@ -112,24 +101,36 @@ The CLI displays:
 
 ### JSON Export
 
-Use `--output results.json` to save:
+Use `--output results.json` to save a JSON document like this (one result shown):
 ```json
 {
   "metadata": {
-    "timestamp": "2025-01-01T12:00:00",
+    "timestamp": "2026-12-24T09:00:00",
     "prompt": "Your prompt",
     "provider": "openai",
-    "model": "gpt-4",
-    "iterations": 10
+    "model": "selected-default-model-id",
+    "iterations": 1
   },
-  "results": [...],
+  "results": [
+    {
+      "text": "Generated response.",
+      "total_score": 0.7,
+      "coherence_score": 0.7,
+      "relevance_score": 0.7,
+      "complexity_score": 0.7,
+      "quality_penalty": 1.0,
+      "hyperparameters": {"temperature": 0.5, "top_p": 0.9}
+    }
+  ],
   "summary": {
-    "best_score": 0.85,
-    "best_hyperparameters": {...},
-    "scores_distribution": {"min": 0.2, "max": 0.85, "mean": 0.6}
+    "best_score": 0.7,
+    "best_hyperparameters": {"temperature": 0.5, "top_p": 0.9},
+    "scores_distribution": {"min": 0.7, "max": 0.7, "mean": 0.7}
   }
 }
 ```
+
+Exports contain the prompt and complete generated text. On POSIX systems, new export files are written with owner-only permissions and replace the destination after a complete write. Keep them out of source control; see [SECURITY.md](SECURITY.md).
 
 ### Visualizations
 
@@ -139,13 +140,13 @@ Two charts are generated (disable with `--no-charts`):
 - Score distribution histogram
 - Stacked score breakdown showing coherence/relevance/complexity contributions
 - Parameter correlation heatmap
-- Temperature vs score trend line
+- Temperature vs score trend line when temperature varies
 - Best vs worst response comparison
 
 <img width="2098" height="1630" alt="image" src="https://github.com/user-attachments/assets/7fbd50b2-90e4-4403-b40d-4b99e8ab42cf" />
 
 **`hyperparameter_exploration.png`** - Detailed parameter analysis:
-- Scatter plots with trend lines and correlation coefficients
+- Scatter plots with trend lines and correlation coefficients when a parameter varies
 - Box plots showing score variance by parameter range
 
 <img width="2979" height="1183" alt="image" src="https://github.com/user-attachments/assets/569a776c-244b-44b7-ba4e-79421fd8724b" />
@@ -153,7 +154,7 @@ Two charts are generated (disable with `--no-charts`):
 
 ## How It Works
 
-1. **Generation**: Multiple responses are generated using random hyperparameter combinations within valid ranges for your chosen provider.
+1. **Generation**: Responses are generated with random hyperparameter combinations within the adapter's declared ranges. The prompt is limited to 10,000 characters, attempts to 1–1,000, and accepted responses to 100,000 characters. Each attempt may incur provider charges.
 
 2. **Scoring**: Each response is scored on three dimensions using sentence embeddings (all-MiniLM-L6-v2):
    - **Coherence (40%)**: Semantic similarity between consecutive sentences
@@ -162,11 +163,32 @@ Two charts are generated (disable with `--no-charts`):
 
 3. **Quality Filtering**: Degenerate responses (repetitive characters, word spam, low diversity) receive a quality penalty that reduces their total score.
 
-4. **Analysis**: Results are sorted by score and analyzed to identify optimal hyperparameter combinations.
+4. **Analysis**: Results are sorted by score to compare the sampled combinations. Scores are heuristic and do not measure factual accuracy, safety, or statistical significance. Random sampling and provider variability mean repeated runs can rank settings differently.
+
+The optional Python `Database` helper stores results in SQLite. Its `get_best_params(prompt)` method returns the highest-scoring stored temperature and `top_p` for that exact prompt (newest row wins a tie), or `None` if there is no match. It does not search for semantically similar prompts.
+
+## Performance evidence
+
+The offline benchmark in [`benchmarks/scoring_kernels.py`](benchmarks/scoring_kernels.py) compares the prior pairwise cosine loops with the current vector calculations. Run it with `python benchmarks/scoring_kernels.py` after installation. It uses fixed-seed synthetic embeddings, including a zero vector, and reports the median of five runs per kernel. It checks numerical agreement within `1e-10`.
+
+On macOS arm64 with Python 3.12, NumPy 2.5.5, and scikit-learn 1.10.0, one run measured:
+
+| Scoring kernel | Input | Prior median | Current median | Absolute output difference |
+|---|---:|---:|---:|---:|
+| Adjacent coherence | 256 × 384 embeddings | 31.630 ms | 0.150 ms | 1.11e-16 |
+| All-pairs similarity | 64 × 384 embeddings | 247.239 ms | 0.056 ms | 1.11e-16 |
+
+These measurements exclude embedding inference, model downloads, and provider network calls. They show the effect on the scoring kernels, not end-to-end generation time.
+
+## Verification
+
+On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 151 tests with 94.72% package coverage. The regression tests cover invalid provider inputs, empty responses, keyless provider listing, constant-parameter charts, database selection and input validation, and JSON export replacement and permissions. Provider requests are mocked in the test suite; a live provider request was not part of this verification. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow is configured to run pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+
+The built wheel was also installed into a separate virtual environment and its `hypertune --help` command ran from outside the repository. This checks that the console entry point and its module are present in the distribution.
 
 ## Contributing
 
-Contributions to HyperTune are welcome! Please feel free to submit a PR.
+Contributions are welcome through pull requests. For security reports, use the private channel in [SECURITY.md](SECURITY.md); there is no bug bounty.
 
 ## License
 

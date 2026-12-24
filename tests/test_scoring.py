@@ -7,6 +7,19 @@ from unittest.mock import patch, MagicMock
 import numpy as np
 
 
+@patch("hypertune.scoring.SentenceTransformer")
+def test_embedding_model_reused(mock_transformer):
+    from hypertune import scoring
+
+    scoring._create_embedding_model.cache_clear()
+    try:
+        first = scoring.get_embedding_model()
+        assert scoring.get_embedding_model() is first
+        mock_transformer.assert_called_once_with("all-MiniLM-L6-v2")
+    finally:
+        scoring._create_embedding_model.cache_clear()
+
+
 class TestPerplexityScore:
     def test_perplexity_score_returns_float(self):
         from hypertune.scoring import perplexity_score
@@ -108,6 +121,30 @@ class TestSemanticCoherence:
 
 
 class TestFactualAccuracy:
+    @patch("hypertune.scoring.ensure_nltk_resources")
+    @patch("hypertune.scoring.nltk")
+    @patch("hypertune.scoring.get_embedding_model")
+    def test_factual_accuracy_matches_pairwise_cosine(
+        self, mock_model, mock_nltk, _resources
+    ):
+        from sklearn.metrics.pairwise import cosine_similarity
+        from hypertune.scoring import factual_accuracy
+
+        mock_nltk.sent_tokenize.return_value = ["one", "two", "three", "four"]
+        embeddings = np.array(
+            [[1.0, 2.0, 0.0], [2.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 1.0]]
+        )
+        mock_model.return_value.encode.return_value = embeddings
+        pair_scores = [
+            cosine_similarity([embeddings[i]], [embeddings[j]])[0][0]
+            for i in range(len(embeddings))
+            for j in range(i + 1, len(embeddings))
+        ]
+
+        assert factual_accuracy("Multiple sentences.") == pytest.approx(
+            max(0.0, min(1.0, np.mean(pair_scores)))
+        )
+
     @patch("hypertune.scoring.SentenceTransformer")
     @patch("hypertune.scoring.nltk")
     def test_factual_accuracy_returns_float(self, mock_nltk, mock_transformer):

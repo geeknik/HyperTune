@@ -13,8 +13,21 @@ class TestProviderBranchCoverage:
         valid = provider._validate_provider_specific_params(presence_penalty=1.5)
         assert valid["presence_penalty"] == 1.5
 
-        invalid = provider._validate_provider_specific_params(presence_penalty=3.0)
-        assert invalid["presence_penalty"] == 0.0
+        with pytest.raises(ValueError, match="Invalid presence_penalty"):
+            provider._validate_provider_specific_params(presence_penalty=3.0)
+
+        with pytest.raises(ValueError, match="Invalid frequency_penalty"):
+            provider.validate_hyperparameters(frequency_penalty=float("nan"))
+
+    @patch("hypertune.providers.openai_provider.OpenAI")
+    def test_openai_empty_text_is_error(self, mock_openai):
+        from hypertune.providers.openai_provider import OpenAIProvider
+
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content=None))
+        ]
+        with pytest.raises(RuntimeError, match="OpenAI API error"):
+            OpenAIProvider().generate("test")
 
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")
@@ -42,11 +55,24 @@ class TestProviderBranchCoverage:
         assert valid["frequency_penalty"] == 0.5
         assert valid["presence_penalty"] == 0.25
 
-        invalid = provider._validate_provider_specific_params(
-            frequency_penalty=5.0, presence_penalty=-3.0
-        )
-        assert invalid["frequency_penalty"] == 0.0
-        assert invalid["presence_penalty"] == 0.0
+        with pytest.raises(ValueError, match="Invalid frequency_penalty"):
+            provider._validate_provider_specific_params(frequency_penalty=5.0)
+        with pytest.raises(ValueError, match="Invalid presence_penalty"):
+            provider._validate_provider_specific_params(presence_penalty=-3.0)
+
+        with pytest.raises(ValueError, match="Invalid top_k"):
+            provider.validate_hyperparameters(top_k=101)
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_openrouter_empty_text_is_error(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content=""))
+        ]
+        with pytest.raises(RuntimeError, match="OpenRouter API error"):
+            OpenRouterProvider().generate("test")
 
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
     @patch("hypertune.providers.anthropic_provider.Anthropic")
@@ -63,12 +89,41 @@ class TestProviderBranchCoverage:
 
     @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
     @patch("hypertune.providers.anthropic_provider.Anthropic")
-    def test_anthropic_parameter_ranges_override_temperature(self, _mock_anthropic):
+    def test_anthropic_parameter_ranges_omit_unsupported_sampling(self, _mock_anthropic):
         from hypertune.providers.anthropic_provider import AnthropicProvider
 
         provider = AnthropicProvider()
         ranges = provider.get_parameter_ranges()
-        assert ranges["temperature"] == {"min": 0.0, "max": 1.0}
+        assert "temperature" not in ranges
+        assert "top_p" not in ranges
+        assert "max_tokens" in ranges
+        with pytest.raises(ValueError, match="Unknown hyperparameter"):
+            provider.validate_hyperparameters(temperature=0.5)
+
+    @patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("hypertune.providers.anthropic_provider.Anthropic")
+    def test_anthropic_collects_text_blocks_without_sampling_params(self, mock_anthropic):
+        from hypertune.providers.anthropic_provider import AnthropicProvider
+
+        response = mock_anthropic.return_value.messages.create.return_value
+        response.content = [MagicMock(text=None), MagicMock(text="one"), MagicMock(text="two")]
+        assert AnthropicProvider().generate("test") == "onetwo"
+        request = mock_anthropic.return_value.messages.create.call_args.kwargs
+        assert "temperature" not in request
+        assert "top_p" not in request
+
+    @pytest.mark.parametrize("prompt", [None, " ", "x" * 10_001])
+    def test_direct_provider_generate_rejects_bad_prompt(self, prompt):
+        from hypertune.providers import (
+            AnthropicProvider, GeminiProvider, OpenAIProvider, OpenRouterProvider,
+        )
+
+        for provider_class in (
+            AnthropicProvider, GeminiProvider, OpenAIProvider, OpenRouterProvider,
+        ):
+            provider = provider_class(_metadata_only=True)
+            with pytest.raises(ValueError, match="prompt must contain"):
+                provider.generate(prompt)
 
     def test_anthropic_import_error_when_package_unavailable(self):
         from hypertune.providers import anthropic_provider
@@ -97,6 +152,17 @@ class TestProviderBranchCoverage:
         assert result == "Gemini response"
         mock_types.GenerateContentConfig.assert_called_once()
         mock_client.models.generate_content.assert_called_once()
+
+    @patch.dict("os.environ", {"GOOGLE_API_KEY": "test-key"})
+    @patch("hypertune.providers.gemini_provider.types")
+    @patch("hypertune.providers.gemini_provider.genai")
+    def test_gemini_empty_text_is_error(self, mock_genai, _mock_types):
+        from hypertune.providers import gemini_provider
+
+        mock_genai.Client.return_value.models.generate_content.return_value.text = None
+        with patch.object(gemini_provider, "GOOGLE_AI_AVAILABLE", True):
+            with pytest.raises(RuntimeError, match="Google Gemini API error"):
+                gemini_provider.GeminiProvider().generate("test")
 
     @patch.dict("os.environ", {"GOOGLE_API_KEY": "test-key"})
     @patch("hypertune.providers.gemini_provider.types")

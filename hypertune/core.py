@@ -10,9 +10,12 @@ from nltk.tokenize import sent_tokenize, word_tokenize
 from sklearn.metrics.pairwise import cosine_similarity
 from .nltk_utils import ensure_nltk_resources
 from .providers import ProviderFactory
+from .providers.base import BaseProvider
 
 _embedding_model = None
 logger = logging.getLogger(__name__)
+MAX_RESPONSE_CHARS = 100_000
+MAX_ITERATIONS = 1_000
 
 
 def get_embedding_model():
@@ -91,6 +94,14 @@ class HyperTune:
             provider: LLM provider to use (openai, anthropic, gemini, openrouter)
             model: Specific model to use (optional, uses provider default if None)
         """
+        BaseProvider.validate_prompt(prompt)
+        if (
+            isinstance(iterations, bool)
+            or not isinstance(iterations, int)
+            or not 1 <= iterations <= MAX_ITERATIONS
+        ):
+            raise ValueError(f"iterations must be an integer from 1 to {MAX_ITERATIONS}")
+
         self.prompt = prompt
         self.iterations = iterations
         self.provider = ProviderFactory.create_provider(provider, model)
@@ -153,12 +164,21 @@ class HyperTune:
             # Generate response using provider
             try:
                 response_text = self.provider.generate(self.prompt, **hyperparameters)
+                if (
+                    not isinstance(response_text, str)
+                    or not response_text.strip()
+                    or len(response_text) > MAX_RESPONSE_CHARS
+                ):
+                    raise ValueError("Invalid provider response")
                 results.append(
                     {"text": response_text, "hyperparameters": hyperparameters}
                 )
-            except Exception:
-                logger.exception("Response generation failed for iteration %s", iteration + 1)
-                # Continue with next iteration
+            except Exception as exc:
+                logger.warning(
+                    "Response generation failed for iteration %s (%s)",
+                    iteration + 1,
+                    type(exc).__name__,
+                )
                 continue
 
         return results
@@ -195,21 +215,28 @@ class HyperTune:
 
         ensure_nltk_resources(("punkt", "punkt_tab"))
         clean_text = strip_markdown(text)
+        if not clean_text:
+            return 0.0
         sentences = sent_tokenize(clean_text)
         if len(sentences) < 2:
             return 1.0
 
         model = get_embedding_model()
-        embeddings = model.encode(sentences)
-
-        similarities = []
-        for i in range(len(embeddings) - 1):
-            sim = cosine_similarity([embeddings[i]], [embeddings[i + 1]])[0][0]
-            similarities.append(sim)
-
-        if not similarities:
+        embeddings = np.asarray(model.encode(sentences))
+        if len(embeddings) < 2:
             return 0.0
 
+        adjacent = embeddings[:-1], embeddings[1:]
+        dot_products = np.einsum("ij,ij->i", *adjacent)
+        norms = np.linalg.norm(adjacent[0], axis=1) * np.linalg.norm(
+            adjacent[1], axis=1
+        )
+        similarities = np.divide(
+            dot_products,
+            norms,
+            out=np.zeros_like(dot_products, dtype=float),
+            where=norms != 0,
+        )
         raw_score = float(np.mean(similarities))
         return self._calibrate_coherence(raw_score)
 
@@ -227,6 +254,8 @@ class HyperTune:
             return 0.0
 
         clean_text = strip_markdown(text)
+        if not clean_text:
+            return 0.0
         model = get_embedding_model()
         embeddings = model.encode([prompt, clean_text])
         raw_score = float(cosine_similarity([embeddings[0]], [embeddings[1]])[0][0])
