@@ -64,3 +64,39 @@ The audit predicts seven changed labels and 54 correct answers under this
 specific rule. A different count, an unparsed response, an altered source row,
 or a digest mismatch fails the replay. This corrects a parser label; it does
 not claim wider task accuracy or a model-quality winner.
+
+## HYP-2026-12-25-04 — new objective task screen
+
+Question: Do the three low-cost synchronous models retain exact-answer
+accuracy on new, more varied tasks, and how do their request latency, reported
+cost, and HyperTune score spread compare under the same two temperatures?
+
+Domain: Five new public prompts cover multi-step arithmetic, inventory,
+travel-time calculation, transaction filtering, and a directed shortest path.
+The models are `deepseek/deepseek-v4.1-flash-1214`,
+`meta/muse-glimmer-1.5`, and `upstage/solar-mini-4-5`. Two temperatures
+(0.3 and 0.8), two repeats, fixed low reasoning effort, and a 512-token cap
+give 60 planned requests. One worker, a $0.01 provider-reported-cost stop,
+and a 600-second wall limit bound the run. The local cost stop can overshoot
+by one request; errors lacking usage leave the actual total uncertain.
+
+Independent reference calculations, checked with Python before freezing the
+manifest: expression `(18-5)*7-84//4+9 = 79`; inventory
+`120-35+8-17-9 = 67`; moving time `75+85 = 160` minutes; approved net
+`17-4+23 = 36`; directed path minimum
+`min(4+3+2, 4+12, 10+2, 15) = 9`. The prompt wording and expected values
+will be frozen verbatim in the manifest. These cases were written after the
+first pilot and were not used in it; they are a small screening set, not a
+representative or blinded model-quality benchmark.
+
+Falsifiers: A reference mismatch, failed source/runtime preflight, missing
+shared model controls, incomplete output, or a mismatched artifact digest
+prevents a completed comparison. Incorrect answers and provider failures are
+retained as outcomes. A model's higher heuristic score without higher exact
+accuracy does not establish a better default.
+
+Planned evidence: committed manifest and source digests before execution;
+per-request raw text, exact-answer label, score, latency and usage; a status
+and summary with hashes; and a chart of score spread, answer rate, median
+latency, and reported cost. Any default-model decision requires a broader
+task set and replication.
