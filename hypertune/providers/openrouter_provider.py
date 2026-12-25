@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import os
 from typing import Any, Dict, List, Optional, Set
 from urllib.error import URLError
@@ -65,6 +66,13 @@ class OpenRouterProvider(BaseProvider):
         Returns:
             Generated text response
         """
+        return self._generate(prompt, False, **hyperparameters)
+
+    def generate_with_usage(self, prompt: str, **hyperparameters) -> Dict[str, Any]:
+        """Generate text and return provider-reported usage for audited runs."""
+        return self._generate(prompt, True, **hyperparameters)
+
+    def _generate(self, prompt: str, include_usage: bool, **hyperparameters):
         self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
@@ -78,14 +86,15 @@ class OpenRouterProvider(BaseProvider):
         if "top_a" in validated_params:
             extra_body["top_a"] = validated_params["top_a"]
 
-        return self._call_api(prompt, validated_params, extra_body)
+        return self._call_api(prompt, validated_params, extra_body, include_usage)
 
     def _call_api(
         self,
         prompt: str,
         validated_params: Dict[str, Any],
         extra_body: Dict[str, Any],
-    ) -> str:
+        include_usage: bool,
+    ):
         try:
             request = {
                 "model": self.model,
@@ -103,7 +112,24 @@ class OpenRouterProvider(BaseProvider):
             text = response.choices[0].message.content
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Provider returned no text")
-            return text
+            if not include_usage:
+                return text
+            usage = response.usage
+            cost = getattr(usage, "cost", None)
+            prompt_tokens = getattr(usage, "prompt_tokens", None)
+            completion_tokens = getattr(usage, "completion_tokens", None)
+            if (isinstance(cost, bool) or not isinstance(cost, (int, float))
+                    or not math.isfinite(cost) or cost < 0
+                    or any(isinstance(value, bool) or not isinstance(value, int) or value < 0
+                           for value in (prompt_tokens, completion_tokens))):
+                raise ValueError("Provider usage unavailable")
+            return {
+                "text": text,
+                "cost_usd": cost,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "finish_reason": response.choices[0].finish_reason,
+            }
         except Exception as exc:
             logger.error("OpenRouter API request failed (%s)", type(exc).__name__)
             raise RuntimeError("OpenRouter API error") from None

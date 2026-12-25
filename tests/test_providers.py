@@ -185,6 +185,42 @@ class TestOpenRouterProvider:
 
         assert result == "OpenRouter response"
 
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_generate_with_usage(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        response = mock_openai.return_value.chat.completions.create.return_value
+        response.choices[0].message.content = "Audited response"
+        response.choices[0].finish_reason = "stop"
+        response.usage.cost = 0.000012
+        response.usage.prompt_tokens = 24
+        response.usage.completion_tokens = 12
+
+        record = OpenRouterProvider().generate_with_usage("Test prompt", max_tokens=128)
+        assert record == {
+            "text": "Audited response", "cost_usd": 0.000012,
+            "prompt_tokens": 24, "completion_tokens": 12,
+            "finish_reason": "stop",
+        }
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["max_tokens"] == 128
+        assert request["extra_body"]["provider"] == {"require_parameters": True}
+
+    @pytest.mark.parametrize("cost", [None, -0.1, float("nan"), "0.01"])
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_generate_with_usage_rejects_bad_cost(self, mock_openai, cost):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        response = mock_openai.return_value.chat.completions.create.return_value
+        response.choices[0].message.content = "Audited response"
+        response.usage.cost = cost
+        response.usage.prompt_tokens = 24
+        response.usage.completion_tokens = 12
+        with pytest.raises(RuntimeError, match="OpenRouter API error"):
+            OpenRouterProvider().generate_with_usage("Test prompt")
+
     def test_missing_api_key_raises(self):
         with patch.dict("os.environ", {}, clear=True):
             from hypertune.providers.openrouter_provider import OpenRouterProvider
