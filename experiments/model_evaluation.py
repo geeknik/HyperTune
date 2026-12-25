@@ -16,7 +16,7 @@ import subprocess
 import time
 from importlib.metadata import version
 from pathlib import Path
-from statistics import mean
+from statistics import median
 
 from matplotlib.figure import Figure
 
@@ -157,41 +157,54 @@ def plan(manifest):
 
 
 def save_figure(rows, manifest, path):
-    """Plot observed scores, correctness and cost with failures visible."""
-    figure = Figure(figsize=(12, 9), constrained_layout=True)
+    """Plot scores, answer rate, latency, and reported cost by model and setting."""
+    figure = Figure(figsize=(13, 8), constrained_layout=True)
     axes = figure.subplots(2, 2)
-    groups = [(model, temperature) for model in manifest["models"]
-              for temperature in manifest["temperatures"]]
-    labels = [f"{model.split('/')[-1]}\nT={temperature}" for model, temperature in groups]
-    successful = [row for row in rows if row["status"] == "ok"]
-    for index, (model, temperature) in enumerate(groups):
-        subset = [row for row in successful if row["model"] == model
-                  and row["temperature"] == temperature]
-        if subset:
-            axes[0, 0].scatter([index] * len(subset), [row["score"] for row in subset],
-                               alpha=0.65, color="#087F8C")
-            axes[0, 1].bar(index, mean(row["correct"] for row in subset), color="#087F8C")
-        failures = sum(row["status"] != "ok" and row["model"] == model
-                       and row["temperature"] == temperature for row in rows)
-        axes[1, 1].bar(index, failures, color="#B45D48")
-    axes[0, 0].set_title("HyperTune score: every successful response")
+    temperatures = manifest["temperatures"]
+    width = 0.8 / len(temperatures)
+    colors = ("#087F8C", "#B45D48", "#704C9F")
+    labeled_temperatures = set()
+    for model_index, model in enumerate(manifest["models"]):
+        for temp_index, temperature in enumerate(temperatures):
+            position = model_index + (temp_index - (len(temperatures) - 1) / 2) * width
+            attempts = [row for row in rows if row["model"] == model
+                        and row["temperature"] == temperature]
+            successful = [row for row in attempts if row["status"] == "ok"]
+            color = colors[temp_index]
+            if successful:
+                legend_label = None
+                if temperature not in labeled_temperatures:
+                    legend_label = f"T={temperature}"
+                    labeled_temperatures.add(temperature)
+                axes[0, 0].scatter([position] * len(successful),
+                                   [row["score"] for row in successful], color=color,
+                                   alpha=0.65, label=legend_label)
+                axes[1, 0].bar(position, median(row["latency_s"] for row in successful),
+                               width=width * 0.9, color=color)
+            if attempts:
+                axes[0, 1].bar(position, sum(row.get("correct", False) for row in attempts)
+                               / len(attempts), width=width * 0.9, color=color)
+                axes[1, 1].bar(position, sum(row.get("cost_usd", 0) for row in attempts)
+                               * 1e3, width=width * 0.9, color=color)
+    labels = [model.split("/")[-1] for model in manifest["models"]]
+    axes[0, 0].set_title("Heuristic score: every successful response")
     axes[0, 0].set_ylabel("Heuristic score")
-    axes[0, 1].set_title(f"Exact answer rate on {len(manifest['prompts'])} tasks")
+    if any(row["status"] == "ok" for row in rows):
+        axes[0, 0].legend(loc="best")
+    axes[0, 1].set_title("Correct final answer / attempted requests")
     axes[0, 1].set_ylim(0, 1.05)
     axes[0, 1].set_ylabel("Correct fraction")
-    axes[1, 0].scatter([row["latency_s"] for row in successful],
-                       [row["cost_usd"] * 1e6 for row in successful],
-                       alpha=0.65, color="#704C9F")
-    axes[1, 0].set_title("Request latency and reported cost")
-    axes[1, 0].set_xlabel("Latency (s)")
-    axes[1, 0].set_ylabel("Cost (micro USD)")
-    axes[1, 1].set_title("Generation failures")
-    axes[1, 1].set_ylabel("Count")
-    for axis in (axes[0, 0], axes[0, 1], axes[1, 1]):
-        axis.set_xticks(range(len(groups)), labels, rotation=25, ha="right")
+    axes[1, 0].set_title("Median successful request latency")
+    axes[1, 0].set_ylabel("Seconds")
+    axes[1, 1].set_title("Total provider-reported cost")
+    axes[1, 1].set_ylabel("Milli USD")
+    for axis in axes.flat:
+        axis.set_xticks(range(len(labels)), labels, rotation=15, ha="right")
         axis.grid(axis="y", alpha=0.25)
-    figure.suptitle("OpenRouter pilot: fixed prompts, paired settings, repeated requests")
-    figure.supxlabel("Synthetic arithmetic tasks; score is heuristic, not a model quality ranking")
+    failures = sum(row["status"] != "ok" for row in rows)
+    figure.suptitle(f"OpenRouter evaluation: {len(manifest['prompts'])} fixed tasks, "
+                    f"{len(rows)} attempts, {failures} failures")
+    figure.supxlabel("Scores are heuristic; costs exclude requests without reported usage")
     figure.savefig(path, dpi=170)
 
 
