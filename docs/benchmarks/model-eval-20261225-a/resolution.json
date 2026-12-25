@@ -1,0 +1,6 @@
+{
+  "status": "INTERRUPTED",
+  "reason": "The 128-token cap repeatedly produced empty visible content for Tencent and DeepSeek reasoning responses. The run was stopped after 22 attempts and is not comparison evidence.",
+  "replacement_manifest": "experiments/model-eval-20261225-b.json",
+  "replacement_output_dir": "docs/benchmarks/model-eval-20261225-b"
+}

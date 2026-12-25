@@ -1,0 +1,236 @@
+[
+  {
+    "error_type": "ProviderError",
+    "latency_s": 2.564726582990261,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "ranking",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "completion_tokens": 51,
+    "correct": true,
+    "cost_usd": 8.64e-06,
+    "finish_reason": "stop",
+    "latency_s": 0.47946100000990555,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "multiplication",
+    "prompt_tokens": 84,
+    "repeat": 0,
+    "score": 0.8117544258850928,
+    "status": "ok",
+    "temperature": 0.3,
+    "text": "17 times 19 equals 323. This can be seen as 17 × (20 − 1) = 340 − 17 = 323.  \nAnswer: 323"
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.2845857499924023,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "multiplication",
+    "repeat": 0,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.1383785420039203,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "multiplication",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "completion_tokens": 74,
+    "correct": true,
+    "cost_usd": 1.14e-05,
+    "finish_reason": "stop",
+    "latency_s": 0.6177455419965554,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "multiplication",
+    "prompt_tokens": 84,
+    "repeat": 2,
+    "score": 0.6852903856968858,
+    "status": "ok",
+    "temperature": 0.8,
+    "text": "17 times 19 is calculated as 17 × 19 = 17 × (20 − 1) = 340 − 17 = 323. This uses the distributive property to break 19 into 20 minus 1 for an easier mental calculation.  \nAnswer: 323"
+  },
+  {
+    "completion_tokens": 50,
+    "correct": true,
+    "cost_usd": 8.85e-06,
+    "finish_reason": "stop",
+    "latency_s": 1.0492565409804229,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "ranking",
+    "prompt_tokens": 95,
+    "repeat": 0,
+    "score": 0.8146956717921271,
+    "status": "ok",
+    "temperature": 0.3,
+    "text": "The numbers in order are 3, 5, 8, and 11, so the largest is 11 and the next largest is 8. Therefore, the second largest number is 8.  \nAnswer: 8"
+  },
+  {
+    "completion_tokens": 41,
+    "correct": true,
+    "cost_usd": 7.77e-06,
+    "finish_reason": "stop",
+    "latency_s": 1.0032056659983937,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "ranking",
+    "prompt_tokens": 95,
+    "repeat": 1,
+    "score": 0.7737607481888482,
+    "status": "ok",
+    "temperature": 0.8,
+    "text": "The numbers in order are 3, 5, 8, and 11, so the largest is 11. The second largest is therefore 8.  \nAnswer: 8"
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 2.4007002500002272,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "multiplication",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.9264364999835379,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "multiplication",
+    "repeat": 0,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.7555385840241797,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "elapsed_time",
+    "repeat": 0,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 2.116780500015011,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "multiplication",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "completion_tokens": 67,
+    "correct": true,
+    "cost_usd": 1.122e-05,
+    "finish_reason": "stop",
+    "latency_s": 0.8442090840253513,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "elapsed_time",
+    "prompt_tokens": 106,
+    "repeat": 1,
+    "score": 0.783668336792295,
+    "status": "ok",
+    "temperature": 0.8,
+    "text": "The train left at 09:20 and arrived at 10:05, so the trip spans from 09:20 to 10:00 (40 minutes) plus the remaining 5 minutes. That totals 45 minutes of travel time.  \nAnswer: 45"
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.070808082993608,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "multiplication",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.3428357919910923,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "elapsed_time",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.293704291980248,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "multiplication",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.7519924170046579,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "elapsed_time",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.9674626250052825,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "elapsed_time",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.0582432090013754,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "ranking",
+    "repeat": 0,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.9203637919854373,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "ranking",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.8
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 1.5096771249955054,
+    "model": "tencent/hy4.1-flash",
+    "prompt_id": "ranking",
+    "repeat": 1,
+    "status": "error",
+    "temperature": 0.3
+  },
+  {
+    "completion_tokens": 47,
+    "correct": true,
+    "cost_usd": 8.82e-06,
+    "finish_reason": "stop",
+    "latency_s": 0.8849544169788714,
+    "model": "upstage/solar-mini-4-5",
+    "prompt_id": "elapsed_time",
+    "prompt_tokens": 106,
+    "repeat": 2,
+    "score": 0.6018794389473247,
+    "status": "ok",
+    "temperature": 0.8,
+    "text": "From 09:20 to 10:00 is 40 minutes, and then 5 more minutes to 10:05 gives 45 minutes total.  \nAnswer: 45"
+  },
+  {
+    "error_type": "ProviderError",
+    "latency_s": 0.8154622909787577,
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "prompt_id": "elapsed_time",
+    "repeat": 2,
+    "status": "error",
+    "temperature": 0.8
+  }
+]
