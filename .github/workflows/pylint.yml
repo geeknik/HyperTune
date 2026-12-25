@@ -23,7 +23,27 @@ jobs:
         python -m pip install --upgrade pip
         pip install pylint pytest pytest-cov
         pip install -e .
-        python -m nltk.downloader -e -q punkt punkt_tab stopwords
+        python - <<'PY'
+        import time
+        import nltk
+
+        resources = {
+            "punkt": "tokenizers/punkt",
+            "punkt_tab": "tokenizers/punkt_tab",
+            "stopwords": "corpora/stopwords",
+        }
+        for name, path in resources.items():
+            for attempt in range(4):
+                try:
+                    if not nltk.download(name, quiet=True, raise_on_error=True):
+                        raise RuntimeError(f"NLTK download returned false for {name}")
+                    nltk.data.find(path)
+                    break
+                except (LookupError, RuntimeError, OSError) as exc:
+                    if attempt == 3:
+                        raise RuntimeError(f"NLTK resource unavailable: {name}") from exc
+                    time.sleep(5 * (attempt + 1))
+        PY
     - name: Analysing the code with pylint
       run: |
         pylint $(git ls-files '*.py') --fail-under=8.0
