@@ -203,9 +203,30 @@ The figures and table come from the same run on macOS arm64 with Python 3.12.9, 
 
 These measurements exclude embedding inference, model downloads, and provider network calls. They show the effect on the scoring kernels, not end-to-end generation time.
 
+## Bounded OpenRouter pilot
+
+On 2026-12-25, a [frozen 54-request pilot](experiments/model-eval-20261225-b.json) sampled three models on three fixed arithmetic prompts, two temperatures (0.3 and 0.8), and three repeats per setting. Every request returned text. The run took 73.9 seconds and OpenRouter reported $0.00642474 in total usage cost. The [raw responses and request measurements](docs/benchmarks/model-eval-20261225-b/rows.json) and [run status](docs/benchmarks/model-eval-20261225-b/status.json) are archived.
+
+![Four-panel pilot chart showing the spread of individual heuristic scores, exact numeric answer rate, median request latency, and provider-reported cost for three OpenRouter models at two temperatures.](docs/benchmarks/model-eval-20261225-b-replay1/corrected-evaluation.png)
+
+| Model | Responses | Correct final answer | Mean heuristic score ± SD | Median latency | Reported cost |
+|---|---:|---:|---:|---:|---:|
+| DeepSeek V4.1 Flash | 18 | 18 | 0.6790 ± 0.0719 | 1.437 s | $0.00098440 |
+| Muse Glimmer 1.5 | 18 | 18 | 0.7330 ± 0.0584 | 0.575 s | $0.00498356 |
+| Solar Mini 4.5 | 18 | 18 | 0.7524 ± 0.0731 | 1.171 s | $0.00045678 |
+
+The first answer parser marked seven correct responses as wrong because their final number had a period. A separate, [frozen replay](experiments/model-label-replay-20261225-b1.json) corrected those labels from the archived response text, produced the chart above, and made zero new API requests. The [corrected labels and summary](docs/benchmarks/model-eval-20261225-b-replay1/summary.json) preserve the original rows and chart for audit. Check both artifact sets without spending credits:
+
+```bash
+.venv/bin/python experiments/model_evaluation.py verify experiments/model-eval-20261225-b.json
+.venv/bin/python -m experiments.replay_model_labels verify experiments/model-label-replay-20261225-b1.json
+```
+
+These were three easy arithmetic prompts, so 54/54 exact final answers do not establish broader model accuracy or a quality winner. The heuristic score spread also shows why a single high score is weak evidence. Costs are provider-reported usage for this run; latency depends on routing and load. The pilot used a $0.01 local spend stop that can overshoot by one request. A provider-side key limit is needed for a hard cap.
+
 ## Verification
 
-On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 162 tests with 95.03% package coverage. The regression tests cover invalid provider inputs, empty responses, model metadata failures and parameter filtering, reasoning-aware OpenAI request fields, keyless provider listing, constant-parameter charts, database selection and input validation, and JSON export replacement and permissions. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow runs pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 175 tests with 95.04% package coverage. The regression tests cover invalid provider inputs, empty responses and usage metering, model metadata failures and parameter filtering, reasoning-aware OpenAI request fields, keyless provider listing, constant-parameter charts, database selection and input validation, JSON export replacement and permissions, and the pilot's frozen-response label replay. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow runs pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
 
 On 2026-12-24, direct adapter smoke requests with the synthetic prompt “Reply with exactly OK.” returned text from seven of the requested synchronous OpenRouter models: `tencent/hy4.1-flash`, `mistralai/mistral-5-nano`, `deepseek/deepseek-v4.1-flash-1214`, `recursive/flint-v1.1:free`, `meta/muse-glimmer-1.5`, `meta/muse-ember-1.1`, and `upstage/solar-mini-4-5`. The first six used a 128-token cap; Solar Mini also returned text with an 8-token cap. `prime-intellect/intellect-4:free` and `liquid/lfm-3-1.7b:free` returned HTTP 404 because this account's privacy settings exclude their free endpoints. The `qwen/qwen4-35b-a3b:batch` ID was not submitted to the synchronous API. An end-to-end one-iteration CLI run with Solar Mini produced one valid response and a local score; one sample does not establish answer quality or tuning effectiveness.
 

@@ -164,3 +164,4 @@ cython_debug/
 # HyperTune output charts
 *.png
 !docs/benchmarks/*.png
+!docs/benchmarks/*/*.png
