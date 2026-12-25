@@ -29,7 +29,13 @@ MANIFEST_KEYS = {
     "dependencies", "seed", "models", "prompts", "temperatures", "repeats",
     "max_tokens", "reasoning_effort", "max_cost_usd", "max_seconds", "output_dir",
 }
-ANSWER = re.compile(r"Answer:\s*(\d+)\s*$", re.IGNORECASE)
+ANSWER = re.compile(r"\bAnswer:\s*(-?[0-9]{1,18})\.?\s*\Z", re.IGNORECASE)
+
+
+def final_answer(text):
+    """Parse a bounded integer from a final answer field, if present."""
+    match = ANSWER.search(text)
+    return int(match.group(1)) if match else None
 
 
 def digest(path):
@@ -256,9 +262,9 @@ def run(manifest_path):
         }}])[0]["total_score"]
         if not math.isfinite(score):
             raise ValueError("Non-finite score")
-        answer = ANSWER.search(response["text"])
+        answer = final_answer(response["text"])
         row.update({"status": "ok", "score": score,
-                    "correct": bool(answer and int(answer.group(1)) == prompt["expected"])})
+                    "correct": answer == prompt["expected"]})
         atomic_json(output / "rows.json", rows)
     save_figure(rows, manifest, output / "evaluation.png")
     summary = {"status": stop_reason, "planned": len(plan(manifest)),

@@ -11,6 +11,20 @@ import pytest
 from experiments import model_evaluation as evaluation
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Answer: 4", 4),
+    ("Calculation complete. Answer: 4.\n", 4),
+    ("Answer: -4.  ", -4),
+    ("NotAnswer: 4", None),
+    ("Answer: 4..", None),
+    ("Answer: 4 explanation", None),
+    ("Answer: 4.0", None),
+    ("Answer: " + "9" * 19, None),
+])
+def test_final_answer_requires_bounded_final_integer(text, expected):
+    assert evaluation.final_answer(text) == expected
+
+
 def manifest_for_test(output_dir):
     return {
         "schema_version": 1,
@@ -75,7 +89,7 @@ class FakeProvider:
                 "max_tokens": {"min": 1, "max": 256}}
 
     def generate_with_usage(self, _prompt, **_settings):
-        return {"text": "Two plus two is four. Answer: 4", "cost_usd": 0.006,
+        return {"text": "Two plus two is four. Answer: 4.", "cost_usd": 0.006,
                 "prompt_tokens": 8, "completion_tokens": 9, "finish_reason": "stop"}
 
 
