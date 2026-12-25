@@ -2,6 +2,8 @@
 
 HyperTune samples generation settings for a selected LLM provider, scores the responses with local heuristics, and shows the results in the terminal and optional PNG charts. It is an exploration tool: a high score is not proof that an answer is correct or that the sampled settings are optimal.
 
+See [PRIVACY.md](PRIVACY.md) for what is sent to providers and what HyperTune stores locally.
+
 ## Features
 
 - **Multi-Provider Support**: Works with OpenAI, Anthropic Claude, Google Gemini, and OpenRouter
@@ -215,7 +217,7 @@ On 2026-12-25, a [frozen 54-request pilot](experiments/model-eval-20261225-b.jso
 | Muse Glimmer 1.5 | 18 | 18 | 0.7330 ± 0.0584 | 0.575 s | $0.00498356 |
 | Solar Mini 4.5 | 18 | 18 | 0.7524 ± 0.0731 | 1.171 s | $0.00045678 |
 
-The first answer parser marked seven correct responses as wrong because their final number had a period. A separate, [frozen replay](experiments/model-label-replay-20261225-b1.json) corrected those labels from the archived response text, produced the chart above, and made zero new API requests. The [corrected labels and summary](docs/benchmarks/model-eval-20261225-b-replay1/summary.json) preserve the original rows and chart for audit. Check both artifact sets without spending credits:
+The first answer parser marked seven correct responses as wrong because their final number had a period. A separate, [frozen replay](experiments/model-label-replay-20261225-b1.json) corrected those labels from the archived response text, produced the chart above, and made zero new API requests. The [corrected labels and summary](docs/benchmarks/model-eval-20261225-b-replay1/summary.json) preserve the original rows and chart for audit. From a checkout of the [archived evidence commit](https://github.com/geeknik/HyperTune/tree/f28bf76), with the manifest's Python and dependency versions installed, check both artifact sets without spending credits:
 
 ```bash
 .venv/bin/python experiments/model_evaluation.py verify experiments/model-eval-20261225-b.json
@@ -224,9 +226,31 @@ The first answer parser marked seven correct responses as wrong because their fi
 
 These were three easy arithmetic prompts, so 54/54 exact final answers do not establish broader model accuracy or a quality winner. The heuristic score spread also shows why a single high score is weak evidence. Costs are provider-reported usage for this run; latency depends on routing and load. The pilot used a $0.01 local spend stop that can overshoot by one request. A provider-side key limit is needed for a hard cap.
 
+An earlier 128-token attempt stopped after 22 requests and is excluded from this comparison. Cost was unavailable for 16 of those requests, so the pilot's reported cost is not total project spend.
+
+## New objective task screen
+
+A second [frozen manifest](experiments/model-eval-20261225-c.json) used five new tasks: multi-step arithmetic, inventory, driving time, approved transaction net, and a directed shortest path. Each of the same three models received two requests per task at each of two temperatures, for 60 planned requests. The [raw rows](docs/benchmarks/model-eval-20261225-c/rows.json) and [hashed status](docs/benchmarks/model-eval-20261225-c/status.json) record all attempts. The run completed in 79.3 seconds with $0.00864846 in provider-reported cost, below its $0.01 local stop.
+
+![Four-panel chart of individual heuristic scores, correct final answer fraction, median successful request latency, and total provider-reported cost for three models at two temperatures on five new tasks.](docs/benchmarks/model-eval-20261225-c/evaluation.png)
+
+| Model | Attempts | Correct final answer | Mean heuristic score ± SD | Median successful latency | Reported cost |
+|---|---:|---:|---:|---:|---:|
+| DeepSeek V4.1 Flash | 20 | 20 | 0.7084 ± 0.0502 | 1.477 s | $0.00137730 |
+| Muse Glimmer 1.5 | 20 | 20 | 0.6617 ± 0.0618 | 0.623 s | $0.00672648 |
+| Solar Mini 4.5 | 20 | 19 | 0.7069 ± 0.0626 | 1.313 s | $0.00054468 |
+
+All 59 visible final numeric answers matched their independently calculated references. One Solar Mini request exhausted its 512-token limit with empty visible text; it is counted as an unsuccessful attempt and its reported cost is included. Scores and latency above use successful responses; costs include all metered attempts. Check the frozen artifact hashes and counts without making API requests:
+
+```bash
+.venv/bin/python experiments/model_evaluation.py verify experiments/model-eval-20261225-c.json
+```
+
+These tasks were written after the first pilot and frozen before this run, but were not sampled from a representative or blinded benchmark. The small set and two repeats per setting do not support a general quality ranking or a default-model change.
+
 ## Verification
 
-On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 175 tests with 95.04% package coverage. The regression tests cover invalid provider inputs, empty responses and usage metering, model metadata failures and parameter filtering, reasoning-aware OpenAI request fields, keyless provider listing, constant-parameter charts, database selection and input validation, JSON export replacement and permissions, and the pilot's frozen-response label replay. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow runs pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+On the same Python 3.12 environment, both `.venv/bin/pytest -q` and `make test` passed 183 tests with 95.04% package coverage. The regression tests cover invalid provider inputs, empty responses and usage metering, final numeric answer parsing, model metadata failures and parameter filtering, reasoning-aware OpenAI request fields, keyless provider listing, constant-parameter charts, database selection and input validation, JSON export replacement and permissions, and the pilot's frozen-response label replay. A separate smoke check loaded the real embedding model and encoded two sentences into a 2 × 384 array. The CI workflow runs pytest with the 80% coverage gate and pylint on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
 
 On 2026-12-24, direct adapter smoke requests with the synthetic prompt “Reply with exactly OK.” returned text from seven of the requested synchronous OpenRouter models: `tencent/hy4.1-flash`, `mistralai/mistral-5-nano`, `deepseek/deepseek-v4.1-flash-1214`, `recursive/flint-v1.1:free`, `meta/muse-glimmer-1.5`, `meta/muse-ember-1.1`, and `upstage/solar-mini-4-5`. The first six used a 128-token cap; Solar Mini also returned text with an 8-token cap. `prime-intellect/intellect-4:free` and `liquid/lfm-3-1.7b:free` returned HTTP 404 because this account's privacy settings exclude their free endpoints. The `qwen/qwen4-35b-a3b:batch` ID was not submitted to the synchronous API. An end-to-end one-iteration CLI run with Solar Mini produced one valid response and a local score; one sample does not establish answer quality or tuning effectiveness.
 
