@@ -16,7 +16,7 @@ class TestProviderBranchCoverage:
     def test_openai_presence_penalty_validation_paths(self, _mock_openai):
         from hypertune.providers.openai_provider import OpenAIProvider
 
-        provider = OpenAIProvider()
+        provider = OpenAIProvider(model="gpt-4.1")
 
         valid = provider._validate_provider_specific_params(presence_penalty=1.5)
         assert valid["presence_penalty"] == 1.5

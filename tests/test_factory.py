@@ -60,7 +60,7 @@ class TestProviderFactory:
 
         assert set(info) == {"openai", "anthropic", "gemini", "openrouter"}
         assert all("error" not in entry for entry in info.values())
-        assert info["openai"]["model"] == "gpt-4.1"
+        assert info["openai"]["model"] == "gpt-6-luna"
         assert all(entry["available_models"] for entry in info.values())
         for client in (openai_client, anthropic_client, gemini_client, router_client):
             client.assert_not_called()

@@ -10,7 +10,8 @@ class TestOpenAIProvider:
         from hypertune.providers.openai_provider import OpenAIProvider
 
         provider = OpenAIProvider()
-        assert provider.model == "gpt-4.1"
+        assert provider.model == "gpt-6-luna"
+        assert mock_openai.call_args.kwargs == {"timeout": 30.0, "max_retries": 0}
 
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_init_custom_model(self, mock_openai):
@@ -35,6 +36,13 @@ class TestOpenAIProvider:
 
         assert result == "Test response"
         mock_client.chat.completions.create.assert_called_once()
+        request = mock_client.chat.completions.create.call_args.kwargs
+        assert request["model"] == "gpt-6-luna"
+        assert request["reasoning_effort"] == "none"
+        assert request["temperature"] == 0.7
+        assert request["max_completion_tokens"] == 1024
+        assert "max_tokens" not in request
+        assert "frequency_penalty" not in request
 
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_generate_api_error(self, mock_openai):
@@ -55,9 +63,7 @@ class TestOpenAIProvider:
 
         provider = OpenAIProvider()
         models = provider.get_available_models()
-        assert "gpt-4.1" in models
-        assert "gpt-5.2" in models
-        assert "gpt-4o" in models
+        assert models == ["gpt-6-luna", "gpt-5.6-sol", "gpt-6-astra"]
 
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_get_parameter_ranges(self, mock_openai):
@@ -65,10 +71,56 @@ class TestOpenAIProvider:
 
         provider = OpenAIProvider()
         ranges = provider.get_parameter_ranges()
-        assert "frequency_penalty" in ranges
-        assert "presence_penalty" in ranges
-        assert ranges["frequency_penalty"]["min"] == -2.0
-        assert ranges["frequency_penalty"]["max"] == 2.0
+        assert set(ranges) == {"temperature", "top_p", "max_tokens"}
+        with pytest.raises(ValueError, match="Unknown hyperparameter"):
+            provider.validate_hyperparameters(frequency_penalty=0.1)
+
+    @patch("hypertune.providers.openai_provider.OpenAI")
+    def test_legacy_model_retains_sampling_controls(self, mock_openai):
+        from hypertune.providers.openai_provider import OpenAIProvider
+
+        provider = OpenAIProvider(model="gpt-4.1")
+        assert "frequency_penalty" in provider.get_parameter_ranges()
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="legacy response"))
+        ]
+        assert provider.generate("test", frequency_penalty=0.2) == "legacy response"
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["max_tokens"] == 1024
+        assert "max_completion_tokens" not in request
+
+    @patch("hypertune.providers.openai_provider.OpenAI")
+    def test_sol_samples_without_reasoning(self, mock_openai):
+        from hypertune.providers.openai_provider import OpenAIProvider
+
+        provider = OpenAIProvider(model="gpt-5.6-sol")
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="Sol response"))
+        ]
+        assert provider.generate("test", top_p=0.8, max_tokens=128) == "Sol response"
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["reasoning_effort"] == "none"
+        assert request["top_p"] == 0.8
+        assert request["max_completion_tokens"] == 128
+
+    @patch("hypertune.providers.openai_provider.OpenAI")
+    def test_astra_uses_reasoning_safe_request(self, mock_openai):
+        from hypertune.providers.openai_provider import OpenAIProvider
+
+        provider = OpenAIProvider(model="gpt-6-astra")
+        assert set(provider.get_parameter_ranges()) == {"max_tokens"}
+        with pytest.raises(ValueError, match="Unknown hyperparameter"):
+            provider.generate("test", temperature=0.5)
+        mock_openai.return_value.chat.completions.create.assert_not_called()
+        mock_openai.return_value.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="Astra response"))
+        ]
+        assert provider.generate("test", max_tokens=256) == "Astra response"
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["max_completion_tokens"] == 256
+        assert "reasoning_effort" not in request
+        assert "temperature" not in request
+        assert "top_p" not in request
 
     @patch("hypertune.providers.openai_provider.OpenAI")
     def test_validate_frequency_penalty_valid(self, mock_openai):

@@ -9,6 +9,9 @@ from .base import BaseProvider
 
 logger = logging.getLogger(__name__)
 
+SAMPLING_MODELS = {"gpt-6-luna", "gpt-5.6-sol"}
+MODERN_MODEL_PREFIXES = ("gpt-5", "gpt-6", "gpt-oss", "o1", "o3", "o4")
+
 
 class OpenAIProvider(BaseProvider):
     """
@@ -20,13 +23,17 @@ class OpenAIProvider(BaseProvider):
         Initialize OpenAI provider
 
         Args:
-            model: Model to use (default: gpt-4o)
+            model: Model to use (default: gpt-6-luna)
         """
         super().__init__(model)
         if _metadata_only:
             self.client = None
             return
-        self.client = OpenAI()
+        self.client = OpenAI(timeout=30.0, max_retries=0)
+
+    def _uses_completion_token_limit(self) -> bool:
+        """Current reasoning-capable models reject the legacy max_tokens field."""
+        return self.model.startswith(MODERN_MODEL_PREFIXES)
 
     def generate(self, prompt: str, **hyperparameters) -> str:
         """
@@ -43,18 +50,29 @@ class OpenAIProvider(BaseProvider):
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
+            request = {
+                "model": self.model,
+                "messages": [
                     {"role": "system", "content": "You are a helpful assistant."},
                     {"role": "user", "content": prompt},
                 ],
-                temperature=validated_params.get("temperature", 0.7),
-                top_p=validated_params.get("top_p", 0.9),
-                max_tokens=validated_params.get("max_tokens", 1024),
-                frequency_penalty=validated_params.get("frequency_penalty", 0.0),
-                presence_penalty=validated_params.get("presence_penalty", 0.0),
-            )
+            }
+            if self._uses_completion_token_limit():
+                request["max_completion_tokens"] = validated_params.get("max_tokens", 1024)
+                if self.model in SAMPLING_MODELS:
+                    request["reasoning_effort"] = "none"
+                    for name in ("temperature", "top_p"):
+                        if name in validated_params:
+                            request[name] = validated_params[name]
+            else:
+                request.update({
+                    "max_tokens": validated_params.get("max_tokens", 1024),
+                    "temperature": validated_params.get("temperature", 0.7),
+                    "top_p": validated_params.get("top_p", 0.9),
+                    "frequency_penalty": validated_params.get("frequency_penalty", 0.0),
+                    "presence_penalty": validated_params.get("presence_penalty", 0.0),
+                })
+            response = self.client.chat.completions.create(**request)
             text = response.choices[0].message.content
             if not isinstance(text, str) or not text.strip():
                 raise ValueError("Provider returned no text")
@@ -70,29 +88,19 @@ class OpenAIProvider(BaseProvider):
         Returns:
             Default model name
         """
-        return "gpt-4.1"
+        return "gpt-6-luna"
 
     def get_available_models(self) -> List[str]:
         """
-        Get list of available OpenAI models
+        Get list of curated OpenAI model examples
 
         Returns:
             List of model names
         """
         return [
-            # GPT-5 family
-            "gpt-5.2",
-            "gpt-5.2-pro",
-            "gpt-5-mini",
-            "gpt-5-nano",
-            # GPT-4 family
-            "gpt-4.1",
-            "gpt-4o",
-            "gpt-4o-mini",
-            "gpt-4-turbo",
-            # Open-weight models
-            "gpt-oss-120b",
-            "gpt-oss-20b",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-6-astra",
         ]
 
     def _validate_provider_specific_params(self, **hyperparameters) -> Dict[str, Any]:
@@ -139,6 +147,10 @@ class OpenAIProvider(BaseProvider):
             Dictionary with parameter ranges
         """
         ranges = super().get_parameter_ranges()
+        if self.model in SAMPLING_MODELS:
+            return ranges
+        if self._uses_completion_token_limit():
+            return {"max_tokens": {"min": 128, "max": ranges["max_tokens"]["max"]}}
         ranges.update(
             {
                 "frequency_penalty": {"min": -2.0, "max": 2.0},
