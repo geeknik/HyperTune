@@ -147,13 +147,13 @@ Two charts are generated (disable with `--no-charts`):
 - Temperature vs score trend line when temperature varies
 - Best vs worst response comparison
 
-<img width="2098" height="1630" alt="image" src="https://github.com/user-attachments/assets/7fbd50b2-90e4-4403-b40d-4b99e8ab42cf" />
+<img width="900" alt="Example HyperTune dashboard with score distribution, score components, parameter correlations, and response comparisons" src="https://github.com/user-attachments/assets/7fbd50b2-90e4-4403-b40d-4b99e8ab42cf" />
 
 **`hyperparameter_exploration.png`** - Detailed parameter analysis:
 - Scatter plots with trend lines and correlation coefficients when a parameter varies
 - Box plots showing score variance by parameter range
 
-<img width="2979" height="1183" alt="image" src="https://github.com/user-attachments/assets/569a776c-244b-44b7-ba4e-79421fd8724b" />
+<img width="900" alt="Example hyperparameter exploration chart with score scatter plots and box plots" src="https://github.com/user-attachments/assets/569a776c-244b-44b7-ba4e-79421fd8724b" />
 
 
 ## How It Works
@@ -169,18 +169,37 @@ Two charts are generated (disable with `--no-charts`):
 
 4. **Analysis**: Results are sorted by score to compare the sampled combinations. Scores are heuristic and do not measure factual accuracy, safety, or statistical significance. Random sampling and provider variability mean repeated runs can rank settings differently.
 
+```mermaid
+flowchart LR
+    P[Prompt and sampled settings] --> G[Provider response]
+    G --> C[Coherence 40%]
+    G --> R[Relevance 40%]
+    G --> X[Complexity 20%]
+    C --> W[Weighted score]
+    R --> W
+    X --> W
+    G --> Q[Quality penalty]
+    W --> T[Multiply by penalty]
+    Q --> T
+    T --> A[Rank responses]
+```
+
 The optional Python `Database` helper stores results in SQLite. Its `get_best_params(prompt)` method returns the highest-scoring stored temperature and `top_p` for that exact prompt (newest row wins a tie), or `None` if there is no match. It does not search for semantically similar prompts.
 
 ## Performance evidence
 
-The offline benchmark in [`benchmarks/scoring_kernels.py`](benchmarks/scoring_kernels.py) compares the prior pairwise cosine loops with the current vector calculations. Run it with `python benchmarks/scoring_kernels.py` after installation. It uses fixed-seed synthetic embeddings, including a zero vector, and reports the median of five runs per kernel. It checks numerical agreement within `1e-10`.
+The offline [benchmark script](benchmarks/scoring_kernels.py) compares the prior pairwise cosine loops with the current vector calculations at four input sizes per kernel. Reproduce the figures and [per-run timings](docs/benchmarks/scoring-kernels.csv) with `.venv/bin/python benchmarks/scoring_kernels.py --output-dir docs/benchmarks`. It uses fixed-seed synthetic embeddings, including a zero vector, takes the median of five timed calls per implementation and size, and checks output agreement within `1e-10`.
 
-On macOS arm64 with Python 3.12, NumPy 2.5.5, and scikit-learn 1.10.0, one run measured:
+![Two before-and-after bar charts comparing prior pairwise loops with current vector calculations at 256 and 64 embeddings. The vertical axis is logarithmic.](docs/benchmarks/scoring-before-after.png)
 
-| Scoring kernel | Input | Prior median | Current median | Absolute output difference |
-|---|---:|---:|---:|---:|
-| Adjacent coherence | 256 × 384 embeddings | 31.630 ms | 0.150 ms | 1.11e-16 |
-| All-pairs similarity | 64 × 384 embeddings | 247.239 ms | 0.056 ms | 1.11e-16 |
+![Two line charts showing median kernel time across four embedding counts for adjacent coherence and all-pairs similarity. The vertical axis is logarithmic.](docs/benchmarks/scoring-scaling.png)
+
+The figures and table come from the same run on macOS arm64 with Python 3.12.9, NumPy 2.5.5, and scikit-learn 1.10.0. Both charts use logarithmic time axes.
+
+| Scoring kernel | Input | Prior median | Current median | Speedup | Absolute output difference |
+|---|---:|---:|---:|---:|---:|
+| Adjacent coherence | 256 × 384 embeddings | 29.249 ms | 0.100 ms | 292.1× | 1.11e-16 |
+| All-pairs similarity | 64 × 384 embeddings | 222.938 ms | 0.050 ms | 4,462.4× | 1.11e-16 |
 
 These measurements exclude embedding inference, model downloads, and provider network calls. They show the effect on the scoring kernels, not end-to-end generation time.
 
