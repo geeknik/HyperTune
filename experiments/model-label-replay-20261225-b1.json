@@ -1,0 +1,47 @@
+{
+  "expected_changed": 7,
+  "expected_correct": 54,
+  "fixtures": [
+    {
+      "answer": 8,
+      "corrected_correct": true,
+      "index": 0,
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "original_correct": true,
+      "prompt_id": "ranking",
+      "repeat": 2,
+      "response_sha256": "42510379074f58a8048ba7ec9a8d29fdfe64851c7b2ab6e258797ac29b456637",
+      "temperature": 0.3
+    },
+    {
+      "answer": 323,
+      "corrected_correct": true,
+      "index": 2,
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "original_correct": false,
+      "prompt_id": "multiplication",
+      "repeat": 0,
+      "response_sha256": "da99f8145c39d35409e921e8d5e4f20c385e2f5fbf1499b4564cc053a950b686",
+      "temperature": 0.8
+    }
+  ],
+  "hypothesis_id": "HYP-2026-12-25-03",
+  "matplotlib_version": "3.11.2",
+  "output_dir": "docs/benchmarks/model-eval-20261225-b-replay1",
+  "python_version": "3.12.9",
+  "raw_artifacts": {
+    "docs/benchmarks/model-eval-20261225-b/evaluation.png": "03bea5f6a4ee4ba42499d7fcb34bb8a7ff93c9d53260592d05596a9962680265",
+    "docs/benchmarks/model-eval-20261225-b/rows.json": "e7eb6054d406999b77032b7557f440225c996b0cb88d258a8a3b738ea71cc160",
+    "docs/benchmarks/model-eval-20261225-b/status.json": "3f4fa685e2b6c4c5a0f432899b6f7b5bf3a8dec15b0aa65c75fad41e48df98e8",
+    "docs/benchmarks/model-eval-20261225-b/summary.json": "1ef74d821a9ecce3891b3c334591ee2927791dbbc1a4a9b792f69589c2043d48",
+    "experiments/model-eval-20261225-b.json": "baf36e376407ec3a74eafcd9c116cf590b7fde14fe6ff3589512fe580cb96ded"
+  },
+  "raw_manifest": "experiments/model-eval-20261225-b.json",
+  "schema_version": 1,
+  "source_commit": "1e8cf10fdf94918b21d408eec24d91def7c7d6eb",
+  "sources": {
+    "experiments/__init__.py": "49cce2f4c32908b7ac95f481eec54c34c64d9f8508178f888e026d22c339319e",
+    "experiments/model_evaluation.py": "55abd0e3b1af19c250ba25288809cdc9d71caf52793fd7a5a7f4c75354771e8f",
+    "experiments/replay_model_labels.py": "624948cc9314c89907a2166e7e3d1c323585d2eac8a1e0de6d2053673394f139"
+  }
+}
