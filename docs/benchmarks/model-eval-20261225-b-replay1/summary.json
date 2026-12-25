@@ -1,0 +1,14 @@
+{
+  "changed_labels": 7,
+  "corrected_correct": 54,
+  "new_requests": 0,
+  "reported_cost_usd": 0.00642474,
+  "score_range": [
+    0.5718391885222106,
+    0.8269235469382206
+  ],
+  "score_stdev": 0.07383241271587616,
+  "source_rows": 54,
+  "source_rows_sha256": "e7eb6054d406999b77032b7557f440225c996b0cb88d258a8a3b738ea71cc160",
+  "status": "COMPLETE"
+}
