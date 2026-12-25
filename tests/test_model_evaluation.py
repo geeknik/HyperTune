@@ -29,6 +29,7 @@ def manifest_for_test(output_dir):
         "temperatures": [0.2, 0.8],
         "repeats": 2,
         "max_tokens": 128,
+        "reasoning_effort": "low",
         "max_cost_usd": 0.01,
         "max_seconds": 100,
         "output_dir": str(output_dir),
@@ -67,6 +68,8 @@ def test_preflight_rejects_changed_source_and_escaped_output(tmp_path):
 
 
 class FakeProvider:
+    _supported_parameters = {"reasoning"}
+
     def get_parameter_ranges(self):
         return {"temperature": {"min": 0, "max": 2},
                 "max_tokens": {"min": 1, "max": 256}}
@@ -105,3 +108,31 @@ def test_run_stops_at_budget_and_verifies_artifacts(tmp_path, monkeypatch):
     (output / "rows.json").write_text(json.dumps(rows), encoding="utf-8")
     with pytest.raises(ValueError, match="Evidence digest mismatch"):
         evaluation.verify(Path("unused-manifest"))
+
+
+def test_empty_response_still_counts_its_cost(tmp_path, monkeypatch):
+    class EmptyProvider(FakeProvider):
+        def generate_with_usage(self, _prompt, **_settings):
+            return {"text": "", "cost_usd": 0.00002, "prompt_tokens": 30,
+                    "completion_tokens": 128, "finish_reason": "length"}
+
+    class EmptyTune(FakeTune):
+        def __init__(self, *_args, **_kwargs):
+            super().__init__(*_args, **_kwargs)
+            self.provider = EmptyProvider()
+
+    manifest = manifest_for_test("docs/benchmarks/unused")
+    manifest["temperatures"] = [0.3]
+    manifest["repeats"] = 1
+    output = tmp_path / "fresh-run"
+    monkeypatch.setattr(evaluation, "preflight", lambda *_args, **_kwargs: (manifest, output))
+    monkeypatch.setattr(evaluation, "HyperTune", EmptyTune)
+
+    evaluation.run(Path("unused-manifest"))
+    rows = json.loads((output / "rows.json").read_text(encoding="utf-8"))
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert rows[0]["status"] == "empty_response"
+    assert rows[0]["finish_reason"] == "length"
+    assert summary["reported_cost_usd"] == 0.00002
+    assert summary["unreported_cost_possible"] is False
+    evaluation.verify(Path("unused-manifest"))

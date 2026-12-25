@@ -27,3 +27,18 @@ Planned evidence: Frozen manifest, per-request response and usage rows,
 tamper-checked summary, chart of score/correctness/latency/cost/failures, and
 verification output. This small, easy-task pilot does not establish general
 model quality or a best hyperparameter setting.
+
+## HYP-2026-12-25-02 — replacement pilot
+
+The first run was interrupted after 22 attempts: six Solar Mini responses had
+text and 16 Tencent/DeepSeek attempts returned adapter errors. A direct Tencent
+probe at the same 128-token cap returned `finish_reason: length`, empty visible
+content, and billed completion tokens. The partial directory remains
+`IN_PROGRESS` and is excluded from comparison claims.
+
+The replacement keeps the three prompts, two temperatures, three repeats, and
+$0.01 reported-cost stop. It uses `deepseek/deepseek-v4.1-flash-1214`,
+`meta/muse-glimmer-1.5`, and `upstage/solar-mini-4-5`, with a shared 512-token
+cap and fixed low reasoning effort. Separate small probes returned visible
+text for each of these models under those controls. A new manifest and fresh
+output directory are required because the model set, controls, and code changed.

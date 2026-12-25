@@ -207,6 +207,43 @@ class TestOpenRouterProvider:
         assert request["max_tokens"] == 128
         assert request["extra_body"]["provider"] == {"require_parameters": True}
 
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_audited_reasoning_is_explicit_and_validated(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        response = mock_openai.return_value.chat.completions.create.return_value
+        response.choices[0].message.content = "Answer: 4"
+        response.usage.cost = 0.0
+        response.usage.prompt_tokens = 8
+        response.usage.completion_tokens = 9
+        provider = OpenRouterProvider()
+        provider._fetch_supported_parameters = MagicMock(
+            return_value={"temperature", "max_tokens", "reasoning"}
+        )
+        provider.generate_with_usage("Test prompt", reasoning_effort="low", max_tokens=512)
+        request = mock_openai.return_value.chat.completions.create.call_args.kwargs
+        assert request["extra_body"]["reasoning"] == {"effort": "low"}
+        with pytest.raises(ValueError, match="Unsupported reasoning effort"):
+            provider.generate_with_usage("Test prompt", reasoning_effort="high")
+        mock_openai.return_value.chat.completions.create.assert_called_once()
+
+    @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
+    @patch("hypertune.providers.openrouter_provider.OpenAI")
+    def test_audited_empty_response_keeps_usage(self, mock_openai):
+        from hypertune.providers.openrouter_provider import OpenRouterProvider
+
+        response = mock_openai.return_value.chat.completions.create.return_value
+        response.choices[0].message.content = None
+        response.choices[0].finish_reason = "length"
+        response.usage.cost = 0.00002
+        response.usage.prompt_tokens = 30
+        response.usage.completion_tokens = 128
+        record = OpenRouterProvider().generate_with_usage("Test prompt")
+        assert record["text"] == ""
+        assert record["finish_reason"] == "length"
+        assert record["cost_usd"] == 0.00002
+
     @pytest.mark.parametrize("cost", [None, -0.1, float("nan"), "0.01"])
     @patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"})
     @patch("hypertune.providers.openrouter_provider.OpenAI")

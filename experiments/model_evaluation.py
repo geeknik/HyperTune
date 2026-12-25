@@ -27,7 +27,7 @@ DEPENDENCIES = ("openai", "nltk", "numpy", "scikit-learn", "sentence-transformer
 MANIFEST_KEYS = {
     "schema_version", "hypothesis_id", "source_commit", "sources", "python_version",
     "dependencies", "seed", "models", "prompts", "temperatures", "repeats",
-    "max_tokens", "max_cost_usd", "max_seconds", "output_dir",
+    "max_tokens", "reasoning_effort", "max_cost_usd", "max_seconds", "output_dir",
 }
 ANSWER = re.compile(r"Answer:\s*(\d+)\s*$", re.IGNORECASE)
 
@@ -115,9 +115,11 @@ def preflight(manifest_path, *, require_fresh=True):
     repeats = manifest["repeats"]
     max_tokens = manifest["max_tokens"]
     valid_repeats = isinstance(repeats, int) and not isinstance(repeats, bool) and 1 <= repeats <= 5
-    valid_tokens = isinstance(max_tokens, int) and not isinstance(max_tokens, bool) and 16 <= max_tokens <= 256
+    valid_tokens = isinstance(max_tokens, int) and not isinstance(max_tokens, bool) and 16 <= max_tokens <= 512
     if not valid_repeats or not valid_tokens or len(models) * len(prompts) * len(temperatures) * repeats > 100:
         raise ValueError("Invalid request bounds")
+    if manifest["reasoning_effort"] != "low":
+        raise ValueError("Invalid fixed reasoning effort")
     for name, upper in (("max_cost_usd", 1), ("max_seconds", 3600)):
         value = manifest[name]
         if (isinstance(value, bool) or not isinstance(value, (int, float))
@@ -196,6 +198,8 @@ def run(manifest_path):
             ranges = tune.provider.get_parameter_ranges()
             if not {"temperature", "max_tokens"} <= ranges.keys():
                 raise ValueError(f"Model lacks shared evaluation controls: {model}")
+            if "reasoning" not in (tune.provider._supported_parameters or set()):
+                raise ValueError(f"Model lacks fixed reasoning control: {model}")
             evaluators[(model, prompt["id"])] = tune
     next(iter(evaluators.values())).score([{
         "text": "Two plus two is four. Answer: 4", "hyperparameters": {}
@@ -221,6 +225,7 @@ def run(manifest_path):
             response = tune.provider.generate_with_usage(
                 prompt["text"], temperature=temperature,
                 max_tokens=manifest["max_tokens"],
+                reasoning_effort=manifest["reasoning_effort"],
             )
         except RuntimeError:
             row["latency_s"] = time.perf_counter() - request_started
@@ -235,6 +240,10 @@ def run(manifest_path):
                     "finish_reason": response["finish_reason"]})
         spent += response["cost_usd"]
         rows.append(row)
+        if not response["text"].strip():
+            row["status"] = "empty_response"
+            atomic_json(output / "rows.json", rows)
+            continue
         if len(response["text"]) > 10000:
             row["status"] = "response_too_large"
             row["response_sha256"] = hashlib.sha256(response["text"].encode()).hexdigest()
@@ -286,7 +295,7 @@ def verify(manifest_path):
         and summary["succeeded"] == sum(row["status"] == "ok" for row in rows)
         and summary["failed"] == sum(row["status"] != "ok" for row in rows)
     )
-    statuses_valid = all(row["status"] in {"ok", "error", "response_too_large"}
+    statuses_valid = all(row["status"] in {"ok", "error", "empty_response", "response_too_large"}
                          for row in rows)
     cost_matches = math.isclose(summary["reported_cost_usd"],
                                 sum(row.get("cost_usd", 0) for row in rows), abs_tol=1e-12)

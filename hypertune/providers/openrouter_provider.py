@@ -68,11 +68,15 @@ class OpenRouterProvider(BaseProvider):
         """
         return self._generate(prompt, False, **hyperparameters)
 
-    def generate_with_usage(self, prompt: str, **hyperparameters) -> Dict[str, Any]:
+    def generate_with_usage(
+        self, prompt: str, *, reasoning_effort: Optional[str] = None, **hyperparameters
+    ) -> Dict[str, Any]:
         """Generate text and return provider-reported usage for audited runs."""
-        return self._generate(prompt, True, **hyperparameters)
+        return self._generate(prompt, True, audit_reasoning_effort=reasoning_effort,
+                              **hyperparameters)
 
-    def _generate(self, prompt: str, include_usage: bool, **hyperparameters):
+    def _generate(self, prompt: str, include_usage: bool, *,
+                  audit_reasoning_effort: Optional[str] = None, **hyperparameters):
         self.validate_prompt(prompt)
         validated_params = self.validate_hyperparameters(**hyperparameters)
 
@@ -85,6 +89,10 @@ class OpenRouterProvider(BaseProvider):
             extra_body["min_p"] = validated_params["min_p"]
         if "top_a" in validated_params:
             extra_body["top_a"] = validated_params["top_a"]
+        if audit_reasoning_effort is not None:
+            if audit_reasoning_effort != "low" or "reasoning" not in (self._supported_parameters or set()):
+                raise ValueError("Unsupported reasoning effort for audited request")
+            extra_body["reasoning"] = {"effort": audit_reasoning_effort}
 
         return self._call_api(prompt, validated_params, extra_body, include_usage)
 
@@ -110,10 +118,14 @@ class OpenRouterProvider(BaseProvider):
                     request[name] = validated_params[name]
             response = self.client.chat.completions.create(**request)
             text = response.choices[0].message.content
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError("Provider returned no text")
             if not include_usage:
+                if not isinstance(text, str) or not text.strip():
+                    raise ValueError("Provider returned no text")
                 return text
+            if text is None:
+                text = ""
+            if not isinstance(text, str):
+                raise ValueError("Provider returned invalid content")
             usage = response.usage
             cost = getattr(usage, "cost", None)
             prompt_tokens = getattr(usage, "prompt_tokens", None)
