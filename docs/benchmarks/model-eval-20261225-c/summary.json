@@ -1,0 +1,10 @@
+{
+  "attempted": 60,
+  "elapsed_s": 79.28087254200364,
+  "failed": 1,
+  "planned": 60,
+  "reported_cost_usd": 0.008648460500000002,
+  "status": "COMPLETE",
+  "succeeded": 59,
+  "unreported_cost_possible": false
+}
