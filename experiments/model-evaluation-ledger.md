@@ -42,3 +42,25 @@ $0.01 reported-cost stop. It uses `deepseek/deepseek-v4.1-flash-1214`,
 cap and fixed low reasoning effort. Separate small probes returned visible
 text for each of these models under those controls. A new manifest and fresh
 output directory are required because the model set, controls, and code changed.
+
+## HYP-2026-12-25-03 — label replay, no new requests
+
+The replacement pilot completed 54/54 requests with no generation failures and
+$0.00642474 in provider-reported cost. An audit of all seven rows marked
+incorrect found the right arithmetic value followed by a period, such as
+`Answer: 323.`. The original exact-answer parser required a bare digit at the
+end and wrongly labeled these rows. The raw manifest, rows, summary, chart,
+and COMPLETE status remain immutable.
+
+Correction rule: Extract an integer only from a final `Answer: <integer>`
+field, allowing one optional final period and trailing whitespace. Compare it
+with the expected value frozen in the original prompt manifest. Recompute the
+label for every raw row, including those already marked correct. Preserve
+scores, latency, tokens, cost, and response text. The replay must bind the raw
+artifact digests, verify the exact source rows and archived examples with and
+without a final period, and write a new report and chart under a new directory.
+
+The audit predicts seven changed labels and 54 correct answers under this
+specific rule. A different count, an unparsed response, an altered source row,
+or a digest mismatch fails the replay. This corrects a parser label; it does
+not claim wider task accuracy or a model-quality winner.
