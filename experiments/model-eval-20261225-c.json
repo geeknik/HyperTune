@@ -1,0 +1,74 @@
+{
+  "dependencies": {
+    "matplotlib": "3.11.2",
+    "nltk": "3.10.4",
+    "numpy": "2.5.5",
+    "openai": "3.76.1",
+    "scikit-learn": "1.10.0",
+    "sentence-transformers": "6.3.0"
+  },
+  "hypothesis_id": "HYP-2026-12-25-04",
+  "max_cost_usd": 0.01,
+  "max_seconds": 600,
+  "max_tokens": 512,
+  "models": [
+    "deepseek/deepseek-v4.1-flash-1214",
+    "meta/muse-glimmer-1.5",
+    "upstage/solar-mini-4-5"
+  ],
+  "output_dir": "docs/benchmarks/model-eval-20261225-c",
+  "prompts": [
+    {
+      "expected": 79,
+      "id": "expression",
+      "text": "Evaluate ((18 - 5) * 7) - (84 / 4) + 9 using integer arithmetic. Explain briefly in two sentences. End with Answer: <integer>."
+    },
+    {
+      "expected": 67,
+      "id": "inventory",
+      "text": "A warehouse starts with 120 sellable units. It ships 35, receives 8 sellable returns, reserves 17 for existing orders, and finds 9 damaged units. Reservations and damaged units are unavailable for new sales. How many units are available for new sales? Explain briefly in two sentences. End with Answer: <integer>."
+    },
+    {
+      "expected": 160,
+      "id": "moving_time",
+      "text": "On the same day, a bus drives from 08:35 to 09:50, waits from 09:50 to 10:15, then drives from 10:15 to 11:40. How many minutes was it driving, excluding the wait? Explain briefly in two sentences. End with Answer: <integer>."
+    },
+    {
+      "expected": 36,
+      "id": "approved_net",
+      "text": "Ledger entries are: approved charge 17; pending charge 80; approved refund 4; reversed charge 50; approved charge 23; pending refund 11. Compute the net approved amount, subtracting approved refunds and ignoring pending or reversed entries. Explain briefly in two sentences. End with Answer: <integer>."
+    },
+    {
+      "expected": 9,
+      "id": "shortest_path",
+      "text": "A directed graph has these edges and costs: A to B costs 4, A to C costs 10, A to D costs 15, B to C costs 3, B to D costs 12, and C to D costs 2. What is the minimum total cost of a directed path from A to D? Explain briefly in two sentences. End with Answer: <integer>."
+    }
+  ],
+  "python_version": "3.12.9",
+  "reasoning_effort": "low",
+  "repeats": 2,
+  "schema_version": 1,
+  "seed": 2026122504,
+  "source_commit": "43bf62d39aa77b2a83efaec2d7834373fd2336b1",
+  "sources": {
+    "experiments/model_evaluation.py": "cab961e382375af94f2497ba58b7f7e0591769c06268075d3df903fde20c1e8e",
+    "hypertune/__init__.py": "63e526965e18e9fb790036b409a91ae5caa1bc3ff2792c8ff27488e7c6e0c065",
+    "hypertune/core.py": "5e1e9385181716c2867d24861111f610a81e224547cfe63061d7b40e9ff95e5a",
+    "hypertune/database.py": "2133381e2e19e96ec3936ccac34128b1ebd2b695ed5dd29c9e6a58517134c74d",
+    "hypertune/nltk_utils.py": "731e30e1414f2ec15900976e84290f91987fd61f986b756ab3b4b09298896eae",
+    "hypertune/predictor.py": "0caa4c1ba5b6fa419cb3257c9ece90fa19866f00a93ad18bd834c722e93ca8fa",
+    "hypertune/providers/__init__.py": "e882069af80e2131c240d26b95620d851fffc02a18630eba9bb20d42fb89a0db",
+    "hypertune/providers/anthropic_provider.py": "87d13e2ea9015e75b922e0877652c58cb9393c6bbcb3afc7564ee8d3edde5b01",
+    "hypertune/providers/base.py": "6744d0f2f8e0373aebd4ef576102583081061468d4654a9a3cbdd7e94393f703",
+    "hypertune/providers/factory.py": "5d47005c04815850bf458268c296767aff56e022759492186de169080f2eba50",
+    "hypertune/providers/gemini_provider.py": "addbaafc2387edcf740aea2602abfe2899f0b28dee6b70e36472ec02710b4e7f",
+    "hypertune/providers/openai_provider.py": "6254ea7345e6ae993ce92ed05ab7b696d28d6366be9b2efeae1d72eafa0d052a",
+    "hypertune/providers/openrouter_provider.py": "80e73dae2556d45a491cc98078a844de2e4a225164dcbe40031678a07a843ff0",
+    "hypertune/providers/registry.py": "12183dc9ab06d220d9aaae31d116b88d178256d8f784e88030f1c2f5d9ab3e7e",
+    "hypertune/scoring.py": "9dd08b70d403b3866e02b63147a1d65af951a7b6ccf1f0f1c5d6b6367ca2a2e8"
+  },
+  "temperatures": [
+    0.3,
+    0.8
+  ]
+}
